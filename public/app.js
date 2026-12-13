@@ -343,7 +343,7 @@ const FORMS = {
     try {
       const r = await api("/api/auth/request-otp", { method:"POST", body:{ phone:d } });
       UI.login = { step:"otp", phone:d, devCode: (r && r.devCode) ? String(r.devCode) : null }; render(); focusSoon("#lc");
-      toast(r && r.devCode ? `Use code ${r.devCode} to continue` : "OTP sent to your phone", 120);   /* login.tsx */
+      toast(r && r.devCode ? `Test mode: use code ${r.devCode} to continue` : "OTP sent to your phone", 120);   /* login.tsx */
     } catch (e){
       UI.login = { step:"phone", phone:raw, loading:false, phoneErr: (e.fields && e.fields.phone) || e.message }; render(); focusSoon("#lp");
       toast(UI.login.phoneErr, 120);

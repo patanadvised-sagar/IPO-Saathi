@@ -63,7 +63,7 @@ function loginScreen(){
     ${L.step === "phone" ? `<form data-form="phone" novalidate><label class="flbl" for="lp">Mobile number</label><input id="lp" name="phone" class="inp2" inputmode="numeric" autocomplete="tel" placeholder="98765 43210" value="${esc(L.phone)}" ${L.err ? 'aria-invalid="true" aria-describedby="lerr"' : ""}>
       ${L.err ? `<p class="ferr" id="lerr" role="alert">${esc(L.err)}</p>` : ""}<button class="btnp" style="width:100%;margin-top:18px" ${L.busy ? "disabled" : ""}>${L.busy ? spinner(true) : "Get code"}</button></form>`
     : `<form data-form="otp" novalidate><label class="flbl" for="lc">Code</label><input id="lc" name="code" class="inp2" inputmode="numeric" autocomplete="one-time-code" maxlength="6" style="font-size:20px;letter-spacing:6px;text-align:center;font-weight:800" ${L.err ? 'aria-invalid="true" aria-describedby="lerr"' : ""}>
-      ${L.devCode ? `<p class="note" style="margin-top:10px">Test server: your code is <b>${esc(L.devCode)}</b>.</p>` : ""}
+      ${L.devCode ? `<p class="note" style="margin-top:10px">Test mode: your code is <b>${esc(L.devCode)}</b>.</p>` : ""}
       ${L.err ? `<p class="ferr" id="lerr" role="alert">${esc(L.err)}</p>` : ""}<button class="btnp" style="width:100%;margin-top:18px" ${L.busy ? "disabled" : ""}>${L.busy ? spinner(true) : "Sign in"}</button>
       <div style="text-align:center;margin-top:12px"><button type="button" class="w7" style="font-size:13px;color:var(--brandInk)" data-act="changePhone">Use a different number</button></div></form>`}
     <p class="w5" style="font-size:12px;color:var(--muted);text-align:center;margin-top:18px">Not a partner yet? Ask the IPO Saathi team to register you.</p></main></div>`;
