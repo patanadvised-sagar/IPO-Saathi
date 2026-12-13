@@ -1,0 +1,58 @@
+/* Back office — copied verbatim from design/prototypes/12/index.html (rev 2). Loaded after /styles.css. */
+/* Admin panel palette — light only (frontend/src/admin/theme.ts) */
+.adm{--bg:#F4F2F8;--card:#FFFFFF;--ink:#1A1523;--muted:#625B70;--line:#E7E3EE;--brand:#5F259F;--brandSoft:#EFE7F8;--brandInk:#5F259F;
+  --up:#157A3C;--upSoft:#E3F4E8;--down:#B42318;--downSoft:#FDE8E6;--warn:#94480A;--warnSoft:#FFF0DC;--blue:#1D58B0;--blueSoft:#E4EEFB;
+  --logo:#5F259F;--logoIpo:#157A3C;color-scheme:light}
+/* ============ Admin ============ */
+.ashell{display:flex;min-height:100vh;background:var(--bg);color:var(--ink)}
+.aside{width:248px;flex:none;background:var(--card);border-right:1px solid var(--line);padding:24px 16px;display:flex;flex-direction:column;height:100vh;position:sticky;top:0}
+.anav{display:flex;align-items:center;gap:12px;height:46px;border-radius:12px;padding:0 14px;color:var(--muted);font-weight:700;font-size:14px}
+.anav[aria-current=page]{background:var(--brandSoft);color:var(--brandInk)}
+.atop{height:72px;border-bottom:1px solid var(--line);display:flex;align-items:center;padding:0 32px;background:var(--card);font-weight:800;font-size:22px}
+.abody{padding:32px;max-width:1200px;width:100%;margin:0 auto}
+.acard{background:var(--card);border-radius:16px;border:1px solid var(--line)}
+.atag{font-weight:700;font-size:10px;color:var(--brandInk);background:var(--brandSoft);padding:2px 6px;border-radius:6px}
+.asec{font-weight:800;font-size:15px;margin-bottom:12px}
+.ainp{height:44px;border-radius:10px;border:1.5px solid var(--line);background:var(--bg);padding:0 12px;font-weight:600;font-size:14px;color:var(--ink);width:100%}
+.ainp[aria-invalid=true]{border-color:var(--down)}
+textarea.ainp{height:90px;padding-top:10px;resize:vertical}
+.alabel{display:block;font-weight:700;font-size:11px;color:var(--muted);margin:8px 0 6px}
+.alabel12{display:block;font-weight:700;font-size:12px;color:var(--muted);margin:12px 0 6px}
+.aerr{font-weight:600;font-size:12px;color:var(--down);margin-top:4px}
+.abtn{height:48px;padding:0 24px;border-radius:12px;background:var(--brand);color:#fff;font-weight:700;font-size:15px;display:inline-flex;align-items:center;justify-content:center;gap:8px}
+.abtn[disabled]{opacity:.6}
+.adel{height:48px;padding:0 18px;border-radius:12px;background:var(--downSoft);color:var(--down);font-weight:700;font-size:14px;display:inline-flex;align-items:center;gap:8px}
+.ath{font-weight:700;font-size:11px;color:var(--muted);letter-spacing:.5px}
+.athead{display:flex;align-items:center;background:var(--bg);padding:0 16px;height:44px;border-bottom:1px solid var(--line);gap:8px}
+.atr{display:flex;align-items:center;padding:0 16px;min-height:56px;gap:8px}
+.atr:not(:last-child){border-bottom:1px solid var(--line)}
+a.atr:hover{background:var(--brandSoft)}
+.atd{font-weight:600;font-size:13px}
+.apill{display:inline-block;padding:3px 8px;border-radius:999px;font-weight:700;font-size:11px;text-transform:capitalize}
+.afilter{display:flex;background:var(--card);border-radius:10px;border:1px solid var(--line);padding:3px;gap:2px}
+.afilter button{padding:0 12px;height:34px;border-radius:8px;font-weight:700;font-size:13px;color:var(--muted);text-transform:capitalize}
+.afilter button[aria-pressed=true]{background:var(--brand);color:#fff}
+.achip{padding:0 12px;height:36px;border-radius:999px;border:1px solid var(--line);background:var(--card);font-weight:700;font-size:12px;color:var(--muted)}
+.achip[aria-pressed=true]{background:var(--brand);color:#fff;border-color:var(--brand)}
+.aempty{font-weight:600;font-size:14px;color:var(--muted);padding:24px;text-align:center}
+.lockbtn{display:inline-flex;align-items:center;gap:6px;padding:0 10px;height:30px;border-radius:999px;background:var(--bg);font-weight:700;font-size:12px;color:var(--muted)}
+.lockbtn[aria-pressed=true]{background:var(--warnSoft);color:var(--warn)}
+/* Logo upload: the file input is visually hidden inside its label, so show the focus ring on the label */
+.upl:focus-within{outline:2px solid var(--brandInk);outline-offset:2px}
+.achip[disabled],.afilter button[disabled]{opacity:.5;cursor:default}
+/* admin/ipos/[id].tsx "Subscription data available": 20px box, radius 6, 1.5px line border, filled brand when on */
+.acheck{appearance:none;-webkit-appearance:none;width:20px;height:20px;border-radius:6px;border:1.5px solid var(--line);background:var(--card);flex:none;margin:0;cursor:pointer}
+.acheck:checked{background:var(--brand);border-color:var(--brand)}
+/* admin/gmp.tsx rows: 14px gap, 14/16 padding, divider between rows only (no double line at the card's bottom edge) */
+.agrow{display:flex;align-items:center;gap:14px;padding:14px 16px;flex-wrap:wrap}
+.agrow:not(:last-child){border-bottom:1px solid var(--line)}
+.arow{display:flex;gap:14px;flex-wrap:wrap;margin-bottom:6px}
+.arow>div{flex:1;min-width:140px}
+@media (max-width:900px){
+  .ashell{flex-direction:column}
+  .aside{width:auto;height:auto;position:static;flex-direction:row;align-items:center;overflow-x:auto;padding:10px 12px;gap:6px;border-right:0;border-bottom:1px solid var(--line)}
+  .aside .anavs{flex-direction:row!important;margin:0!important}
+  .aside .anav{white-space:nowrap;height:40px}
+  .aside .aspacer{display:none}
+  .abody{padding:16px}.atop{padding:0 16px}
+}

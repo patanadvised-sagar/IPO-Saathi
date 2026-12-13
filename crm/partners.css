@@ -1,0 +1,63 @@
+/* Work item 15 — back office: brokers, offers, applications, rewards, payouts, reports.
+   Additive: only new class names (prefix .p-/.pk-/.pt-) on top of crm.css. Light palette only. */
+.navgrp{font-weight:700;font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);padding:14px 14px 4px}
+.ncount{margin-left:auto;min-width:22px;height:22px;border-radius:11px;background:#C2410C;color:#fff;font-size:11px;font-weight:800;display:inline-flex;align-items:center;justify-content:center;padding:0 6px}
+.pk{display:flex;gap:16px;flex-wrap:wrap;margin-bottom:20px}
+.pk>div{flex:1;min-width:180px;padding:16px 18px;display:flex;flex-direction:column;gap:4px}
+.pk b{font-size:24px;font-weight:800;font-variant-numeric:tabular-nums}
+.pk span{font-size:12px;font-weight:600;color:var(--muted)}
+.pt{width:100%;border-collapse:collapse;font-size:13px}
+.pt th{font-size:11px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.05em;text-align:left;padding:12px 14px;border-bottom:1px solid var(--line);white-space:nowrap;background:var(--bg)}
+.pt td{padding:11px 14px;border-bottom:1px solid var(--line);font-weight:600;vertical-align:middle;white-space:nowrap}
+.pt tr:last-child td{border-bottom:0}
+.pt .r{text-align:right;font-variant-numeric:tabular-nums}
+.pt a{color:var(--brandInk);font-weight:700}
+.ptw{overflow-x:auto;position:relative}
+.ps-pill{text-transform:capitalize;display:inline-flex;align-items:center;gap:5px;height:22px;padding:0 8px;border-radius:999px;font-size:11px;font-weight:700;white-space:nowrap}
+.ps-pill::before{content:'';width:6px;height:6px;border-radius:50%;background:currentColor}
+.st-live,.st-active,.st-paid,.st-allotted,.st-applied{background:var(--upSoft);color:var(--up)}
+.st-confirmed,.st-in_payout,.st-placed{background:var(--blueSoft);color:var(--blue)}
+.st-pending,.st-draft,.st-on_hold{background:var(--warnSoft);color:var(--warn)}
+.st-ended,.st-not_eligible,.st-paused,.st-cancelled,.st-not_allotted{background:#F1EEF5;color:var(--muted)}
+.st-suspended,.st-rejected,.st-withdrawn,.st-failed{background:var(--downSoft);color:var(--down)}
+.kd{display:inline-flex;height:22px;align-items:center;padding:0 8px;border-radius:6px;font-size:11px;font-weight:800;white-space:nowrap}
+.kd-customer{background:var(--upSoft);color:var(--up)}.kd-commission{background:var(--brandSoft);color:var(--brandInk)}.kd-broker_customer{background:var(--blueSoft);color:var(--blue)}
+.pbtn2{height:40px;border-radius:12px;background:var(--brandSoft);color:var(--brandInk);font-weight:700;font-size:13px;display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:0 14px}
+.pbtn3{height:32px;border-radius:9px;border:1.5px solid var(--line);background:var(--card);font-weight:700;font-size:12px;padding:0 10px;color:var(--ink)}
+.pbtn3[disabled],.pbtn2[disabled]{opacity:.5}
+.pbtnd{height:40px;border-radius:12px;background:var(--downSoft);color:var(--down);font-weight:700;font-size:13px;padding:0 14px}
+.pwarn{border-radius:12px;background:var(--warnSoft);color:#7A3B07;padding:12px 14px;font-size:12.5px;font-weight:600;line-height:1.5}
+.pinfo{border-radius:12px;background:var(--blueSoft);color:#123E7C;padding:12px 14px;font-size:12.5px;font-weight:600;line-height:1.5}
+.psteps{display:flex;gap:18px;flex-wrap:wrap;margin-bottom:18px}
+.pstep{display:flex;align-items:center;gap:8px;font-size:13px;font-weight:700;color:#8A8296}
+.pstep i{width:26px;height:26px;border-radius:50%;border:2px solid var(--line);display:inline-flex;align-items:center;justify-content:center;font-style:normal;font-size:12px}
+.pstep[aria-current=step]{color:var(--brandInk)}.pstep[aria-current=step] i{border-color:var(--brand);background:var(--brand);color:#fff}
+.pstep.done{color:var(--up)}.pstep.done i{border-color:var(--up);color:var(--up)}
+.pchoice{display:flex;gap:12px;flex-wrap:wrap}
+.pchoice button{flex:1;min-width:200px;text-align:left;border:1.5px solid var(--line);border-radius:14px;padding:14px 16px;background:var(--card)}
+.pchoice button[aria-pressed=true]{border-color:var(--brand);background:var(--brandSoft)}
+.pchoice b{display:block;font-size:14px;font-weight:800}
+.pchoice span{display:block;font-size:12px;font-weight:600;color:var(--muted);margin-top:3px}
+.pprev{border-radius:16px;background:linear-gradient(135deg,#157A3C,#1E9A50);color:#fff;padding:14px 16px;display:flex;align-items:center;gap:12px}
+.pprev b{font-size:15px;font-weight:800}
+.pprev span{font-size:12px;font-weight:600;opacity:.9}
+.pbar{height:8px;border-radius:999px;background:#F1EEF5;overflow:hidden;min-width:80px}
+.pbar i{display:block;height:100%;background:var(--brand)}
+.pgrid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:16px}
+.psec{padding:20px;margin-bottom:16px}
+.psec h2{font-size:15px;font-weight:800;margin-bottom:4px}
+.psub{font-size:12.5px;font-weight:600;color:var(--muted);margin-bottom:14px;line-height:1.5}
+.pinline{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.pinline .ainp{height:36px;font-size:13px}
+.prow-sel{width:auto;height:34px;font-size:12px;padding:0 8px}
+.pmono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12.5px}
+@media (max-width:900px){.navgrp{display:none}}
+.pt .pinline{flex-wrap:nowrap}
+/* Sidebar: with the Partners group the menu is taller than short screens, so it scrolls inside
+   itself and the account / Sign out at the bottom stays reachable. Slightly tighter rows. */
+@media (min-width:901px){
+  .aside{overflow-y:auto;overscroll-behavior:contain;padding-top:20px;padding-bottom:14px}
+  .aside > *{flex-shrink:0}
+  .aside .anav{height:40px;flex:none}
+  .aside .navgrp{padding-top:10px}
+}

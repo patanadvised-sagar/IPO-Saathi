@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en-IN" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="same-origin">
+<title>IPO Saathi · Back office</title>
+<link rel="icon" type="image/png" sizes="32x32" href="/icons/favicon-32.png">
+<!-- Shared tokens, fonts and components from the public app, then the light-only admin palette.
+     Back-office files are relative: this page is always served at /<CRM_PATH>/ (with the slash). -->
+<link rel="stylesheet" href="/styles.css">
+<link rel="stylesheet" href="crm.css">
+<link rel="stylesheet" href="partners.css">
+<script type="module" src="crm.js"></script>
+</head>
+<body class="adm">
+<a class="skip" href="#main" id="skip">Skip to content</a>
+<div id="app"><main id="main" tabindex="-1" class="center loadfull" aria-busy="true"><span class="spin" role="progressbar" aria-label="Loading"></span></main></div>
+<noscript><p class="aempty">The back office needs JavaScript.</p></noscript>
+<div id="toasts" aria-live="polite" role="status"></div>
+<dialog class="dlg" id="dlg" aria-labelledby="dlg-t" aria-describedby="dlg-b"><h2 id="dlg-t"></h2><p id="dlg-b"></p><div class="dlgbtns"><button class="btn-sec" value="cancel" id="dlg-no">Cancel</button><button class="btn-danger" id="dlg-ok">Confirm</button></div></dialog>
+</body>
+</html>

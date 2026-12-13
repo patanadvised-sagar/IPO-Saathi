@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en-IN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>IPO Saathi — Indian IPO tracker: GMP, allotment &amp; calendar</title>
+<meta name="description" content="IPO Saathi: live GMP, subscription, allotment status and IPO calendar. Har IPO mein aapka saathi.">
+<meta property="og:title" content="IPO Saathi — Indian IPO tracker">
+<meta property="og:description" content="Live GMP, subscription, allotment and IPO calendar for Indian IPOs.">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="IPO Saathi">
+<meta property="og:image" content="/icons/og-image-1200x630.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:image" content="/icons/og-image-1200x630.png">
+<meta name="theme-color" content="#5F259F">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="IPO Saathi">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/icons/favicon.ico" sizes="any">
+<link rel="icon" type="image/png" sizes="32x32" href="/icons/favicon-32.png">
+<link rel="icon" type="image/png" sizes="16x16" href="/icons/favicon-16.png">
+<link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+<!-- Sets data-theme before first paint (no theme flash). External file: CSP allows no inline script. -->
+<script src="/theme-boot.js"></script>
+<link rel="stylesheet" href="/styles.css">
+<link rel="modulepreload" href="/js/kit.js">
+<link rel="modulepreload" href="/js/store.js">
+<link rel="modulepreload" href="/js/screens.js">
+<script type="module" src="/app.js"></script>
+</head>
+<body>
+<a class="skip" href="#main" id="skip">Skip to content</a>
+<div id="app"><main id="main" tabindex="-1" class="center loadfull" aria-busy="true"><span class="spin" role="progressbar" aria-label="Loading"></span></main></div>
+<noscript><p class="foot">IPO Saathi needs JavaScript to run. Please turn it on and reload.</p></noscript>
+<div id="toasts" aria-live="polite" role="status"></div>
+<dialog class="dlg" id="dlg" aria-labelledby="dlg-t" aria-describedby="dlg-b"><h2 id="dlg-t"></h2><p id="dlg-b"></p><div class="dlgbtns"><button class="btn-sec" value="cancel" id="dlg-no">Cancel</button><button class="btn-danger" id="dlg-ok">Confirm</button></div></dialog>
+<dialog class="sheet" id="sheet" aria-labelledby="sh-t"><div class="grab" aria-hidden="true"></div><div id="sheet-c"></div></dialog>
+</body>
+</html>
