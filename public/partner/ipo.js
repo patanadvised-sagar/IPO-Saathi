@@ -364,7 +364,13 @@ export function createIpo(X){
     const { clients, groups } = ce.d;
     const editing = editId ? clients.find(c => c.id === editId) : null;
     if (editId && !editing) return shell("/ipo/clients", "Edit client", "", `<div class="card2"><p class="empty2">Client not found.</p></div>`, back("#/ipo/clients", "Add client"));
-    if ((editId || null) !== C.loadedFor){ C.loadedFor = editId || null; C.tab = 0; C.err = {}; C.busy = false; C.v = editing ? fromClient(editing) : blankFull(); if (editing){ C.group = editing.familyGroup || ""; } }
+    if ((editId || null) !== C.loadedFor){ C.loadedFor = editId || null; C.tab = 0; C.err = {}; C.busy = false; C.v = editing ? fromClient(editing) : blankFull(); C.customerId = ""; if (editing){ C.group = editing.familyGroup || ""; } }
+    const qc = !editId ? query().get("customer") : "";
+    if (qc && C.customerId !== qc){ C.customerId = qc; C.tab = 0; C.err = {}; }
+    if (!qc && !editId) C.customerId = "";
+    const cust = C.customerId ? ok(cache.need("c:" + C.customerId, () => papi(`/customers/${encodeURIComponent(C.customerId)}`))) : null;
+    const already = cust && (cust.ipoClients || []).length ? cust.ipoClients[0] : null;
+    const linkBanner = C.customerId ? `<div class="linkban" role="note">${ic("link", 18)}<div class="f1"><b>Adding app customer ${cust ? esc(cust.customer.phoneMasked) : "…"} as an IPO client</b><span>Fill in their PAN, demat and bank details. The client is tagged <span class="tag app">App user</span> and both lists stay linked.</span>${already ? `<span class="neg">They're already your IPO client: <a href="#/ipo/clients/${esc(already.id)}">${esc(already.name)}</a>.</span>` : ""}</div><a class="btns" href="#/ipo/clients">Cancel</a></div>` : "";
     const v = C.v, E = C.err;
     const inp = (k, label, attrs = "", cls = "") => `<div><label class="flbl" for="cl-${k}">${label}</label><input id="cl-${k}" class="inp2 ${cls}" value="${esc(v[k])}" data-input="cl" data-k="${k}" ${attrs} ${fld(E, k)}>${fm(E, k)}</div>`;
     const lf = (list, i, k) => `${list}.${i}.${k}`;
@@ -396,12 +402,15 @@ export function createIpo(X){
     const search = `<label class="ck" style="margin:0 0 6px"><input type="checkbox" data-change="clSearch" ${C.search ? "checked" : ""}> <span class="w7" style="color:var(--brandInk)">Search by investor</span></label>
       ${C.search ? `<div class="frow" style="margin-bottom:6px"><div><label class="flbl" for="cl-sg">Family name</label><select id="cl-sg" class="inp2" data-change="clGroup">${opt("", "Select family", C.group)}${groups.map(g => opt(g, g, C.group)).join("")}</select></div><div><label class="flbl" for="cl-si">Investor name</label><select id="cl-si" class="inp2" data-change="clPick">${opt("", inGroup.length ? "Select investor" : "No clients yet", editId || "")}${inGroup.map(c => opt(c.id, `${c.name} · ${c.panMasked}`, editId || "")).join("")}</select></div></div>` : ""}`;
     const form = `<section class="card2 sec"><div class="row" style="justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:8px"><h2>${editing ? `Edit ${esc(editing.name)}` : "New client"}</h2>${editing ? `<a class="btns" href="#/ipo/clients">${ic("plus", 14)} New client instead</a>` : ""}</div>
-      ${search}${tabs}${E._form ? `<p class="ferr" role="alert" style="margin-top:12px">${esc(E._form)}</p>` : ""}<div class="ctabbody">${body}</div>
+      ${linkBanner}${C.customerId ? "" : search}${tabs}${E._form ? `<p class="ferr" role="alert" style="margin-top:12px">${esc(E._form)}</p>` : ""}<div class="ctabbody">${body}</div>
       <div class="btnrow"><button class="btnq" data-act="clPrev" ${C.tab ? "" : "disabled"}>Previous</button>${C.tab < 3 ? `<button class="btnp" data-act="clNext">Next</button>` : `<button class="btnp" data-act="clSave" ${C.busy ? "disabled" : ""}>${C.busy ? spinner(true) : editing ? "Update client" : "Save client"}</button>`}</div></section>`;
-    const t = I.q.trim().toLowerCase();
-    const list = clients.filter(c => !t || c.name.toLowerCase().includes(t) || c.pan.toLowerCase().includes(t) || (c.familyGroup || "").toLowerCase().includes(t));
-    const rows = list.map(c => `<tr${c.id === editId ? ' class="sel"' : ""}${c.active ? "" : ' class="done"'}><td class="w7">${esc(c.name)}<div class="tsub">${esc(c.taxStatus)}${c.mobile ? ` · ${esc(c.mobile)}` : ""}${c.bids ? ` · ${c.bids} appl.` : ""}</div></td><td class="mono">${esc(c.pan)}</td><td>${esc(c.familyGroup || "—")}</td><td class="mono">${esc(c.demat)}${c.demats.length > 1 ? `<div class="tsub">+${c.demats.length - 1} more</div>` : ""}</td><td>${esc(c.upi || "—")}${c.upis.length > 1 ? `<div class="tsub">+${c.upis.length - 1} more</div>` : ""}</td><td>${c.hasBank ? `${esc(c.bankName)} ${esc(c.bankMasked)}` : "—"}</td><td><button class="tog${c.active ? " on" : ""}" role="switch" aria-checked="${c.active}" data-act="clActive" data-id="${esc(c.id)}" data-v="${c.active ? "0" : "1"}" aria-label="${esc(c.name)} active"><i></i><span>${c.active ? "Active" : "Inactive"}</span></button></td><td><div class="row" style="gap:6px"><a class="btns" href="#/ipo/clients/${esc(c.id)}">Edit</a><button class="btns" data-act="clDel" data-id="${esc(c.id)}" data-v="${esc(c.name)}" aria-label="Remove ${esc(c.name)}">${ic("trash", 14)}</button></div></td></tr>`);
-    const listCard = `<div class="row" style="justify-content:space-between;gap:12px;flex-wrap:wrap;margin:22px 0 10px"><h2 class="w8" style="font-size:16px">Your clients <span class="w6" style="color:var(--muted);font-size:13px">· ${clients.length}</span></h2><div class="row" style="gap:8px"><label class="sr" for="cl-q">Search clients</label><input id="cl-q" class="inp2" style="width:240px" placeholder="Search name, PAN or group" value="${esc(I.q)}" data-input="clQ" autocomplete="off"><a class="btnq" href="#/ipo/upload">${ic("file", 16)} Bulk upload</a></div></div>
+    const t = I.q.trim().toLowerCase(), cf = I.clf || "all";
+    const list = clients.filter(c => (!t || c.name.toLowerCase().includes(t) || c.pan.toLowerCase().includes(t) || (c.familyGroup || "").toLowerCase().includes(t))
+      && (cf === "all" || (cf === "app" ? c.appUser : cf === "noapp" ? !c.appUser : cf === "inactive" ? !c.active : true)));
+    const nApp = clients.filter(c => c.appUser).length;
+    const rows = list.map(c => `<tr${c.id === editId ? ' class="sel"' : ""}${c.active ? "" : ' class="done"'}><td class="w7">${esc(c.name)}${c.appUser ? ` <a class="tag app" href="#/customers/${esc(c.customerId)}" title="Uses the IPO Saathi app. Open as customer">${ic("phone", 11)} App user</a>` : ""}<div class="tsub">${esc(c.taxStatus)}${c.mobile ? ` · ${esc(c.mobile)}` : ""}${c.bids ? ` · ${c.bids} appl.` : ""}</div></td><td class="mono">${esc(c.pan)}</td><td>${esc(c.familyGroup || "—")}</td><td class="mono">${esc(c.demat)}${c.demats.length > 1 ? `<div class="tsub">+${c.demats.length - 1} more</div>` : ""}</td><td>${esc(c.upi || "—")}${c.upis.length > 1 ? `<div class="tsub">+${c.upis.length - 1} more</div>` : ""}</td><td>${c.hasBank ? `${esc(c.bankName)} ${esc(c.bankMasked)}` : "—"}</td><td><button class="tog${c.active ? " on" : ""}" role="switch" aria-checked="${c.active}" data-act="clActive" data-id="${esc(c.id)}" data-v="${c.active ? "0" : "1"}" aria-label="${esc(c.name)} active"><i></i><span>${c.active ? "Active" : "Inactive"}</span></button></td><td><div class="row" style="gap:6px"><a class="btns" href="#/ipo/clients/${esc(c.id)}">Edit</a><button class="btns" data-act="clDel" data-id="${esc(c.id)}" data-v="${esc(c.name)}" aria-label="Remove ${esc(c.name)}">${ic("trash", 14)}</button></div></td></tr>`);
+    const listCard = `<div class="row" style="justify-content:space-between;gap:12px;flex-wrap:wrap;margin:22px 0 10px"><div><h2 class="w8" style="font-size:16px">Your clients <span class="w6" style="color:var(--muted);font-size:13px">· ${clients.length}${nApp ? ` · ${nApp} on the app` : ""}</span></h2>
+      <div class="chips" role="group" aria-label="Filter clients" style="margin-top:8px">${[["all", "All"], ["app", "App users"], ["noapp", "Not on app"], ["inactive", "Inactive"]].map(([k, l]) => `<button class="chipp sm" aria-pressed="${cf === k}" data-act="clF" data-v="${k}">${l}</button>`).join("")}</div></div><div class="row" style="gap:8px"><label class="sr" for="cl-q">Search clients</label><input id="cl-q" class="inp2" style="width:240px" placeholder="Search name, PAN or group" value="${esc(I.q)}" data-input="clQ" autocomplete="off"><a class="btnq" href="#/ipo/upload">${ic("file", 16)} Bulk upload</a></div></div>
       ${tbl("Your clients", ["First applicant", "PAN", "Group", "Demat (default)", "UPI (default)", "Bank (default)", "Active", ""], rows, clients.length ? "No clients match." : "No clients yet. Add one above or upload a list.").replace('class="tb"', 'class="tb dense"')}`;
     return shell("/ipo/clients", editing ? "Edit client" : "Add client", "Your own investors, ready for single and bulk IPO applications", `${form}${listCard}`);
   }
@@ -419,7 +428,7 @@ export function createIpo(X){
       <div class="row" style="gap:10px;flex-wrap:wrap"><button class="btnq" data-act="upExport">${ic("users", 16)} Download existing clients</button><button class="btnp" data-act="shareLink">${ic("share", 16)} Share IPO bidding link</button></div></div>
       <p class="hint" style="margin-top:10px">Upload the template as .xls, .xlsx or .csv (up to 2,000 rows). A new PAN adds a client, a PAN you already have updates that client and adds any new demat, bank or UPI. Put <b>D</b> in the Action column to make a client inactive.</p>
       ${U.err ? `<p class="ferr" role="alert">${esc(U.err)}</p>` : ""}
-      ${U.res ? `<div class="${U.res.invalid ? "warnb" : "okb"}" role="status" style="margin-top:12px"><b>${esc(U.res.fileName)}:</b> ${U.res.added} added, ${U.res.updated} updated${U.res.deactivated ? `, ${U.res.deactivated} made inactive` : ""}${U.res.invalid ? `, <b>${U.res.invalid} invalid</b> (see Invalid data below)` : ""}.</div>` : ""}
+      ${U.res ? `<div class="${U.res.invalid ? "warnb" : "okb"}" role="status" style="margin-top:12px"><b>${esc(U.res.fileName)}:</b> ${U.res.added} added, ${U.res.updated} updated${U.res.deactivated ? `, ${U.res.deactivated} made inactive` : ""}${U.res.invalid ? `, <b>${U.res.invalid} invalid</b> (see Invalid data below)` : ""}.${U.res.linkedCustomers ? ` ${U.res.linkedCustomers} of them already use the IPO Saathi app and are now in your Customers.` : ""}</div>` : ""}
       <details class="more"><summary>Template columns</summary><div style="margin-top:8px">${tbl("Template columns", ["Column", "What to enter"], [["Group", "Family / group name, e.g. MEHTA"], ["First Applicant", "Name as on PAN (required)"], ["First Applicant PAN", "10-character PAN (required)"], ["Address, City, Pincode", "Postal address, 6-digit PIN"], ["Tel/Mobile, Email", "Needed for the bidding link"], ["NSDL/CDSL", "Depository (required)"], ["DP ID", "NSDL: IN301234 · CDSL: 16-digit BO ID (required)"], ["Client ID", "NSDL: 8 digits · CDSL: leave blank"], ["ASBA Bank Name, Branch, Account No", "Bank for ASBA (UPI or bank required)"], ["UPI", "UPI ID, e.g. 9800011122@ybl"], ["Status", "IND, HUF, NRI, CORP, TRUST or OTH (blank = IND)"], ["Active/InActive", "Active or InActive (blank = Active)"], ["Action", "Blank or A = add / update, M = modify only, D = make inactive"]].map(([a, b]) => `<tr><td class="w7">${esc(a)}</td><td style="white-space:normal">${esc(b)}</td></tr>`), "")}</div></details></section>`;
     const q = U.q.trim().toLowerCase();
     const all = h.rows.filter(r => !q || Object.values(r.data).some(x => String(x).toLowerCase().includes(q)) || r.remarks.toLowerCase().includes(q));
@@ -631,6 +640,7 @@ export function createIpo(X){
     /* bid status / allotment */
     alSearch(){ const A = I.al; A.applied = { fy: A.fy, ipoId: A.ipoId, status: A.status }; A.page = 0; cache.clear("ipo:allot:"); render(); },
     alExcel(el){ const A = I.al.applied; fetchFile(`/allotment/export?fy=${encodeURIComponent(A.fy)}&ipoId=${encodeURIComponent(A.ipoId)}&status=${encodeURIComponent(A.status)}`, el); },
+    clF(el){ I.clf = el.dataset.v; render(true); },
     alPage(el){ I.al.page = Math.max(0, I.al.page + Number(el.dataset.v)); render(true); },
     /* add / edit client */
     clTab(el){ const C = I.cl, t = Number(el.dataset.v); if (t > C.tab){ for (let i = C.tab; i < t; i++){ const E = clientLocalCheck(C.v, i, !!C.loadedFor); if (Object.keys(E).length){ C.tab = i; C.err = E; render(); focusSoon("[aria-invalid=true]"); return; } } } C.tab = t; C.err = {}; render(); },
@@ -645,14 +655,15 @@ export function createIpo(X){
       const editing = C.loadedFor ? clientsData().clients.find(c => c.id === C.loadedFor) : null;
       for (let t = 0; t < 4; t++){ const E = clientLocalCheck(C.v, t, !!editing); if (Object.keys(E).length){ C.tab = t; C.err = E; render(); focusSoon("[aria-invalid=true]"); return; } }
       C.busy = true; C.err = {}; render(true);
-      const body = clientPayload(C.v);
+      const body = clientPayload(C.v); let res = null;
       try {
-        if (editing) await papi(`/clients/${encodeURIComponent(editing.id)}`, { method: "PUT", body });
-        else await papi("/clients", { method: "POST", body });
+        if (editing) res = await papi(`/clients/${encodeURIComponent(editing.id)}`, { method: "PUT", body });
+        else res = await papi("/clients", { method: "POST", body: C.customerId ? { ...body, customerId: C.customerId } : body });
         C.busy = false; refresh();
-        infoModal("Important message", `<p>${editing ? "Client updated successfully." : "Client created successfully."}</p><p class="hint">${esc(body.name)} · ${esc(editing ? editing.panMasked : body.pan)}</p>`);
-        C.loadedFor = undefined;
-        if (editing) location.hash = "#/ipo/clients"; else render();
+        const isApp = res && res.client && res.client.appUser;
+        infoModal("Important message", `<p>${editing ? "Client updated successfully." : "Client created successfully."}</p><p class="hint">${esc(body.name)} · ${esc(editing ? editing.panMasked : body.pan)}</p>${isApp ? `<p class="hint"><span class="tag app">App user</span> Linked to their IPO Saathi app account.</p>` : ""}${res && res.linkedCustomers ? `<p class="hint">They use the IPO Saathi app, so they're now in your Customers too.</p>` : ""}`);
+        C.loadedFor = undefined; cache.clear("c:"); cache.clear("customers");
+        if (editing || C.customerId) location.hash = "#/ipo/clients"; else render();
       } catch (e){
         C.busy = false;
         if (e.fields && Object.keys(e.fields).length){ C.err = { ...e.fields, _form: errMsg(e) }; C.tab = TAB_OF(Object.keys(e.fields)[0]); } else C.err = { _form: errMsg(e) };

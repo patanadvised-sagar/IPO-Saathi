@@ -8,6 +8,7 @@
 CREATE TABLE IF NOT EXISTS broker_clients (
   id              uuid PRIMARY KEY,
   broker_id       uuid NOT NULL REFERENCES brokers(id),
+  user_id         uuid REFERENCES users(id) ON DELETE SET NULL,   -- the same person's IPO Saathi app account, when linked
   family_group    text NOT NULL DEFAULT '' CHECK (length(family_group) <= 60),
   sub_broker      text NOT NULL DEFAULT '' CHECK (length(sub_broker) <= 30),
   name            text NOT NULL CHECK (length(name) BETWEEN 1 AND 100),   -- first applicant
@@ -37,6 +38,12 @@ CREATE TABLE IF NOT EXISTS broker_clients (
 );
 CREATE UNIQUE INDEX IF NOT EXISTS broker_clients_pan_uq ON broker_clients (broker_id, pan_hash);
 CREATE INDEX IF NOT EXISTS broker_clients_broker_idx ON broker_clients (broker_id, status, name);
+CREATE INDEX IF NOT EXISTS broker_clients_mobile_idx ON broker_clients (mobile) WHERE status = 'active' AND mobile <> '';
+CREATE INDEX IF NOT EXISTS broker_clients_user_idx ON broker_clients (user_id) WHERE user_id IS NOT NULL;
+
+-- A client of the broker who signs in to the app is linked to that broker as a customer ('client').
+ALTER TABLE customer_brokers DROP CONSTRAINT IF EXISTS customer_brokers_source_check;
+ALTER TABLE customer_brokers ADD CONSTRAINT customer_brokers_source_check CHECK (source IN ('link','code','admin','client'));
 
 -- Client bulk upload history. Each row's data is kept encrypted (it holds PAN and account no.).
 CREATE TABLE IF NOT EXISTS broker_client_uploads (

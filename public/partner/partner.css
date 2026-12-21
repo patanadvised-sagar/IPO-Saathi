@@ -252,3 +252,17 @@ a.chipp{display:inline-flex;align-items:center}
 .inprefix .inp2{flex:1;min-width:0;width:auto}
 .inprefix>div .inp2{width:100%;border-radius:0 12px 12px 0}
 .tb.dense th{white-space:normal;vertical-align:bottom}
+/* customer ↔ IPO client tags */
+.tag{display:inline-flex;align-items:center;gap:4px;height:20px;padding:0 8px;border-radius:999px;font-size:10.5px;font-weight:800;letter-spacing:.02em;white-space:nowrap;vertical-align:middle;text-decoration:none}
+.tag.app{background:var(--blueSoft);color:var(--blue)}
+.tag.cli{background:var(--brandSoft);color:var(--brandInk)}
+.tag.add{background:transparent;color:var(--muted);border:1.5px dashed var(--line)}
+.tag.add:hover{color:var(--brandInk);border-color:var(--brand)}
+.tag.ok{background:var(--upSoft);color:var(--up)}.tag.off{background:#F1EEF5;color:var(--muted)}
+a.tag:hover{filter:brightness(.96)}
+.tb a.tag{font-weight:800}.tb a.tag.app{color:var(--blue)}
+.chipp.sm{height:30px;padding:0 12px;font-size:12px}
+.linkban{display:flex;align-items:flex-start;gap:12px;padding:14px 16px;border-radius:14px;background:var(--blueSoft);color:#14396E;margin:4px 0 6px}
+.linkban .f1{display:flex;flex-direction:column;gap:4px;font-size:12.5px;font-weight:600;line-height:1.5}
+.linkban b{font-size:13.5px}
+.linkcard .av2{background:var(--brandSoft)}

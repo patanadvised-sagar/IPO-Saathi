@@ -39,7 +39,7 @@ const focusSoon = sel => setTimeout(() => { const el = document.querySelector(se
 const link = () => S.me ? `${location.origin}/b/${S.me.code}` : "";
 const CAT = { retail: "Retail", shni: "S-HNI", bhni: "B-HNI", employee: "Employee", shareholder: "Shareholder" };
 const TRIG = { applied: "On apply", allotted: "On allotment" };
-const SRC = { link: "link", code: "code", admin: "IPO Saathi" };
+const SRC = { link: "link", code: "code", admin: "IPO Saathi", client: "your IPO client list" };
 const loading = () => `<div role="status" aria-busy="true" class="card2 sec"><span class="sr">Loading…</span>${[0, 1, 2, 3].map(() => `<span class="skel" aria-hidden="true" style="display:block;height:16px;width:${60 + Math.random() * 30}%;margin:10px 0;border-radius:6px"></span>`).join("")}</div>`;
 const errorBox = what => `<div class="card2 sec" role="alert" style="text-align:center"><p class="w6" style="color:var(--down)">Couldn't load ${what}.</p><button class="btnq" style="margin-top:12px" data-act="retry">Retry</button></div>`;
 const tbl = (label, heads, rows, empty) => `<div class="card2 tw"><table class="tb" aria-label="${esc(label)}"><thead><tr>${heads.map(h => `<th${h.startsWith(">") ? ' class="r"' : ""}>${esc(h.replace(/^>/, ""))}</th>`).join("")}</tr></thead><tbody>${rows.join("") || `<tr><td colspan="${heads.length}"><p class="empty2" role="status">${empty}</p></td></tr>`}</tbody></table></div>`;
@@ -100,10 +100,13 @@ function customersScreen(){
   if (S.cf === "active") rows = rows.filter(c => c.lastSeen && Date.now() - new Date(c.lastSeen) < 30 * 864e5);
   if (S.cf === "applied") rows = rows.filter(c => c.applications > 0);
   if (S.cf === "never") rows = rows.filter(c => !c.applications);
-  const chips = [["all", "All"], ["active", "Active 30 days"], ["applied", "Applied"], ["never", "Never applied"]];
-  const tr = rows.map(c => `<tr><td><a href="#/customers/${esc(c.id)}">${esc(c.phoneMasked)}</a></td><td>${day(c.linkedAt)} · via ${esc(SRC[c.source] || c.source)}</td><td>${esc(ago(c.lastSeen))}</td><td class="r">${c.watching}</td><td class="r">${c.applications}</td><td class="r">${c.allotments}</td></tr>`);
+  if (S.cf === "client") rows = rows.filter(c => c.ipoClient);
+  if (S.cf === "noclient") rows = rows.filter(c => !c.ipoClient);
+  const chips = [["all", "All"], ["active", "Active 30 days"], ["applied", "Applied"], ["never", "Never applied"], ["client", "IPO clients"], ["noclient", "Not IPO clients"]];
+  const tr = rows.map(c => `<tr><td><a href="#/customers/${esc(c.id)}">${esc(c.phoneMasked)}</a>${c.ipoClient ? `<div class="tsub">${esc(c.ipoClient.name)}</div>` : ""}</td>
+    <td>${c.ipoClient ? `<a class="tag cli" href="#/ipo/clients/${esc(c.ipoClient.id)}" title="Open IPO client">${ic("briefcase", 12)} IPO client</a>` : `<a class="tag add" href="#/ipo/clients?customer=${esc(c.id)}" title="Add this customer as an IPO client">${ic("plus", 12)} Add as client</a>`}</td><td>${day(c.linkedAt)} · via ${esc(SRC[c.source] || c.source)}</td><td>${esc(ago(c.lastSeen))}</td><td class="r">${c.watching}</td><td class="r">${c.applications}</td><td class="r">${c.allotments}</td></tr>`);
   const body = s === "loading" ? loading() : s === "error" ? errorBox("customers") : `<div class="row" style="gap:12px;margin-bottom:14px;flex-wrap:wrap"><label class="sr" for="cq">Search customers</label><input id="cq" class="inp2" style="max-width:260px" placeholder="Search by last digits…" value="${esc(S.q)}" data-input="q" autocomplete="off"><div class="chips" role="group" aria-label="Filter">${chips.map(([k, l]) => `<button class="chipp" aria-pressed="${S.cf === k}" data-act="cf" data-v="${k}">${l}</button>`).join("")}</div></div>
-    ${tbl("Customers", ["Customer", "Joined", "Last active", ">Watching", ">Applied", ">Allotted"], tr, all.length ? "No customers match." : "No customers yet. Share your link from the dashboard.")}
+    ${tbl("Customers", ["Customer", "IPO client", "Joined", "Last active", ">Watching", ">Applied", ">Allotted"], tr, all.length ? "No customers match." : "No customers yet. Share your link from the dashboard.")}
     <p class="w5" style="font-size:12px;color:var(--muted);margin-top:10px">Mobile numbers and PANs are masked. Customers' full details are never shown to partners.</p>`;
   return shell("/customers", "Customers", `${all.length} linked to you`, body);
 }
@@ -111,11 +114,16 @@ function customersScreen(){
 function customerScreen(id){
   const e = R.customer(id), s = st(e);
   if (s !== "ok") return shell("/customers", "Customer", "", s === "loading" ? loading() : s === "notfound" ? `<div class="card2"><p class="empty2">Customer not found.</p></div>` : errorBox("this customer"));
-  const { customer: c, applications, watching, rewards } = e.d;
+  const { customer: c, applications, watching, rewards } = e.d, ipoClients = e.d.ipoClients || [];
+  const clientCard = `<section class="card2 sec linkcard" style="margin-bottom:16px"><div class="row" style="justify-content:space-between;gap:12px;flex-wrap:wrap"><div class="row" style="gap:12px">
+      <span class="av2">${ic("briefcase", 18)}</span><div><h2 style="font-size:15px">${ipoClients.length ? "IPO client" : "Not an IPO client yet"}</h2>
+      <p class="sub">${ipoClients.length ? "This customer is also in your IPO client list, so you can apply for IPOs for them." : "Add them to your IPO client list with their PAN, demat and bank details to apply for IPOs for them."}</p></div></div>
+      ${ipoClients.length ? "" : `<a class="btnp" href="#/ipo/clients?customer=${esc(c.id)}">${ic("plus", 16)} Add as IPO client</a>`}</div>
+    ${ipoClients.length ? `<div style="margin-top:12px">${tbl("IPO client", ["Name", "PAN", "Status", ">IPO applications", ""], ipoClients.map(x => `<tr><td class="w7">${esc(x.name)}</td><td class="mono">${esc(x.panMasked)}</td><td>${x.active ? '<span class="tag ok">Active</span>' : '<span class="tag off">Inactive</span>'}</td><td class="r">${x.bids}</td><td><a class="btns" href="#/ipo/clients/${esc(x.id)}">Open</a></td></tr>`), "")}</div>` : ""}</section>`;
   const apps = applications.map(a => `<tr><td class="w7">${esc(a.ipoName)}</td><td>${day(a.placedOn)}</td><td>${esc(CAT[a.category] || a.category)}</td><td class="r">${a.lots}</td><td class="r">${inr(a.amount)}</td><td>${pill(a.status)}</td></tr>`);
   const rw = rewards.map(r => `<tr><td>${esc(r.title)}</td><td>${esc(r.ipoName)}</td><td>${r.to === "you" ? "You" : "Customer"}</td><td class="r">${inr(r.amount)}</td><td>${pill(r.status)}</td></tr>`);
   return shell("/customers", c.phoneMasked, `Joined ${day(c.linkedAt)} via ${esc(SRC[c.source] || c.source)} · last active ${esc(ago(c.lastSeen))}`, `
-    <div class="kpis">${[["Applications", applications.filter(a => ["applied", "allotted", "not_allotted"].includes(a.status)).length], ["Allotted", applications.filter(a => a.status === "allotted").length], ["Watching", watching.length], ["Saved PANs", c.pans.length]].map(([l, v]) => `<div class="card2 kpi"><span>${l}</span><b>${v}</b></div>`).join("")}</div>
+    ${clientCard}<div class="kpis">${[["Applications", applications.filter(a => ["applied", "allotted", "not_allotted"].includes(a.status)).length], ["Allotted", applications.filter(a => a.status === "allotted").length], ["Watching", watching.length], ["Saved PANs", c.pans.length]].map(([l, v]) => `<div class="card2 kpi"><span>${l}</span><b>${v}</b></div>`).join("")}</div>
     ${c.pans.length ? `<p class="w6" style="font-size:13px;margin-bottom:14px">PANs: ${c.pans.map(p => `<span class="mono">${esc(p.masked)}</span>`).join(", ")}</p>` : ""}
     <h2 class="w8" style="font-size:16px;margin-bottom:10px">Applications in IPO Saathi</h2>${tbl("Applications", ["IPO", "Placed", "Category", ">Lots", ">Amount", "Status"], apps, "No applications yet. They show in Leads when they watch an open IPO.")}
     <h2 class="w8" style="font-size:16px;margin:20px 0 10px">Watching</h2><div class="chips">${watching.map(w => `<span class="chipp" style="display:inline-flex;align-items:center">${esc(w.name)}</span>`).join("") || `<span class="w6" style="color:var(--muted);font-size:13px">Not watching any IPO.</span>`}</div>

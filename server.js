@@ -96,6 +96,7 @@ api.get('/api/alerts', async () => core.publicAlerts());
 api.post('/api/auth/request-otp', async (ctx) => core.requestOtp(ctx.body, ctx.ip, env));
 api.post('/api/auth/verify-otp', async (ctx) => {
   const r = await core.verifyOtp(ctx.body, { ip: ctx.ip, deviceId: ctx.deviceId }, env);
+  await brokerIpo.linkUserFromClients(r.user.id); // a broker's IPO client signing in becomes that broker's customer
   if (ctx.memberToken) await auth.deleteSession(ctx.memberToken).catch(() => {});
   H.appendCookie(ctx.res, memberCookie(r.session.token, auth.SESSION_TTL.member));
   return { user: r.user, merged: r.merged, csrf: r.session.csrf };
