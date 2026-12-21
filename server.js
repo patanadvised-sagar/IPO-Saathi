@@ -174,14 +174,25 @@ partnerApi.get('/api/partner/ipo/dashboard', async (ctx) => brokerIpo.ipoDashboa
 partnerApi.get('/api/partner/ipo/:id', async (ctx) => brokerIpo.ipoForBroker(brokerOf(ctx), ctx.params.id));
 partnerApi.get('/api/partner/clients', async (ctx) => brokerIpo.listClients(brokerOf(ctx)));
 partnerApi.post('/api/partner/clients', async (ctx) => H.reply(201, await brokerIpo.createClient(brokerOf(ctx), ctx.body)));
-partnerApi.post('/api/partner/clients/import', async (ctx) => brokerIpo.importClients(brokerOf(ctx), ctx.body), { jsonLimit: 2 * 1024 * 1024 });
+partnerApi.get('/api/partner/clients/template', async () => brokerIpo.templateXlsx());
+partnerApi.get('/api/partner/clients/export', async (ctx) => brokerIpo.exportClients(brokerOf(ctx)));
+partnerApi.post('/api/partner/clients/upload', async (ctx) => brokerIpo.uploadClients(brokerOf(ctx), ctx.body), { jsonLimit: 8 * 1024 * 1024 });
+partnerApi.get('/api/partner/clients/uploads', async (ctx) => brokerIpo.uploadHistory(brokerOf(ctx), Object.fromEntries(ctx.url.searchParams)));
+partnerApi.get('/api/partner/clients/uploads/export', async (ctx) => brokerIpo.uploadHistoryXlsx(brokerOf(ctx), Object.fromEntries(ctx.url.searchParams)));
 partnerApi.get('/api/partner/clients/:id', async (ctx) => brokerIpo.getClient(brokerOf(ctx), ctx.params.id));
 partnerApi.put('/api/partner/clients/:id', async (ctx) => brokerIpo.updateClient(brokerOf(ctx), ctx.params.id, ctx.body));
+partnerApi.post('/api/partner/clients/:id/active', async (ctx) => brokerIpo.setClientActive(brokerOf(ctx), ctx.params.id, ctx.body));
 partnerApi.delete('/api/partner/clients/:id', async (ctx) => brokerIpo.archiveClient(brokerOf(ctx), ctx.params.id));
 partnerApi.get('/api/partner/bids', async (ctx) => brokerIpo.listBids(brokerOf(ctx), Object.fromEntries(ctx.url.searchParams)));
 partnerApi.post('/api/partner/bids', async (ctx) => H.reply(201, await brokerIpo.placeBids(brokerOf(ctx), ctx.body)), { jsonLimit: 512 * 1024 });
 partnerApi.put('/api/partner/bids/:id', async (ctx) => brokerIpo.modifyBid(brokerOf(ctx), ctx.params.id, ctx.body));
 partnerApi.post('/api/partner/bids/:id/cancel', async (ctx) => brokerIpo.cancelBid(brokerOf(ctx), ctx.params.id));
+partnerApi.get('/api/partner/allotment', async (ctx) => brokerIpo.allotmentReport(brokerOf(ctx), Object.fromEntries(ctx.url.searchParams)));
+partnerApi.get('/api/partner/allotment/export', async (ctx) => brokerIpo.allotmentReportXlsx(brokerOf(ctx), Object.fromEntries(ctx.url.searchParams)));
+partnerApi.get('/api/partner/bidding-link', async (ctx) => brokerIpo.biddingLink(brokerOf(ctx), siteOrigin(ctx)));
+// Public: a broker's client applies through the shared link /bid/<CODE> (no partner sign-in).
+partnerApi.get('/api/partner/public/:code', async (ctx) => brokerIpo.publicLinkInfo(ctx.params.code), { auth: 'none', csrf: false });
+partnerApi.post('/api/partner/public/:code/apply', async (ctx) => H.reply(201, await brokerIpo.publicLinkApply(ctx.params.code, ctx.body, ctx.ip)), { auth: 'none', csrf: false });
 partnerApi.get('/api/partner/forms', async (ctx) => brokerIpo.formData(brokerOf(ctx), Object.fromEntries(ctx.url.searchParams)));
 
 // ---------------------------------------------------------------------------------------------
@@ -373,6 +384,19 @@ function servePartnerPage(ctx) {
   res.setHeader('X-Robots-Tag', 'noindex, nofollow');
   if (!H.sendFile(req, res, path.join(PUBLIC_DIR, 'partner', 'index.html'), { cache: 'no-cache' })) notFoundText(res);
 }
+// Shared IPO bidding link of a broker: /bid/<CODE> → the client-facing apply page.
+function serveBidLink(ctx) {
+  ctx.res.setHeader('X-Robots-Tag', 'noindex, nofollow');
+  if (!H.sendFile(ctx.req, ctx.res, path.join(PUBLIC_DIR, 'partner', 'bid.html'), { cache: 'no-cache' })) notFoundText(ctx.res);
+}
+function siteOrigin(ctx) {
+  const pub = String(env.PUBLIC_SITE_URL || '').trim().replace(/\/+$/, '');
+  if (/^https?:\/\/[^\s/]+$/.test(pub)) return pub;
+  const host = String(ctx.req.headers.host || '');
+  if (!/^[A-Za-z0-9.-]+(:\d{1,5})?$/.test(host)) return '';
+  const proto = String(ctx.req.headers['x-forwarded-proto'] || '').split(',')[0].trim() === 'https' || SECURE_COOKIES ? 'https' : 'http';
+  return `${proto}://${host}`;
+}
 function serveReferral(ctx) {
   const code = ctx.path.slice(3).replace(/\/+$/, '').toUpperCase();
   const ok = /^[A-Z0-9]{4,10}$/.test(code);
@@ -393,6 +417,7 @@ async function handle(req, res) {
     if (ctx.path === '/api' || ctx.path.startsWith('/api/')) return await dispatch(api, ctx, ctx.path, 'api');
     if (ctx.path === '/partner' || ctx.path === '/partner/') return servePartnerPage(ctx);
     if (ctx.path.startsWith('/b/')) return serveReferral(ctx);
+    if (/^\/bid\/[A-Za-z0-9]{4,10}\/?$/.test(ctx.path)) return serveBidLink(ctx);
     if (CRM && (ctx.path === `/${CRM}` || ctx.path.startsWith(`/${CRM}/`))) return await serveCrm(ctx);
     if (/^\/admin(?:\/|$)/i.test(ctx.path)) return notFoundText(res); // AC 16: no guessable back office
     if (ctx.path.startsWith('/logo/')) return serveLogo(ctx);

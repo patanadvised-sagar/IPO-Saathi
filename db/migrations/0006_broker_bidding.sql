@@ -10,28 +10,56 @@ CREATE TABLE IF NOT EXISTS broker_clients (
   broker_id       uuid NOT NULL REFERENCES brokers(id),
   family_group    text NOT NULL DEFAULT '' CHECK (length(family_group) <= 60),
   sub_broker      text NOT NULL DEFAULT '' CHECK (length(sub_broker) <= 30),
-  name            text NOT NULL CHECK (length(name) BETWEEN 1 AND 100),
+  name            text NOT NULL CHECK (length(name) BETWEEN 1 AND 100),   -- first applicant
   pan_enc         text NOT NULL,
   pan_hash        text NOT NULL,
   pan_masked      text NOT NULL,
+  tax_status      text NOT NULL DEFAULT 'IND' CHECK (tax_status IN ('IND','HUF','NRI','CORP','TRUST','OTH')),
   mobile          text NOT NULL DEFAULT '',
   email           text NOT NULL DEFAULT '',
-  dob             date,
-  dp_type         text NOT NULL CHECK (dp_type IN ('NSDL','CDSL')),
-  dp_id           text NOT NULL,            -- NSDL: IN + 6 digits. CDSL: first 8 digits of the BO ID
-  dp_client_id    text NOT NULL,            -- 8 digits (CDSL: last 8 digits of the BO ID)
-  upi             text NOT NULL DEFAULT '',
-  bank_name       text NOT NULL DEFAULT '',
-  bank_acc_enc    text,
-  bank_acc_masked text NOT NULL DEFAULT '',
-  ifsc            text NOT NULL DEFAULT '',
-  category        text NOT NULL DEFAULT 'retail' CHECK (category IN ('retail','shni','bhni','employee','shareholder')),
+  address         text NOT NULL DEFAULT '' CHECK (length(address) <= 300),
+  city            text NOT NULL DEFAULT '' CHECK (length(city) <= 60),
+  pincode         text NOT NULL DEFAULT '',
+  category        text NOT NULL DEFAULT 'retail' CHECK (category IN ('retail','hni','employee')),
+  -- Several accounts per client, one marked default (isDefault):
+  --   demats: [{ id, dpType: NSDL|CDSL, dpId, clientId, isDefault }]
+  --   banks:  [{ id, bankName, branch, ifsc, accEnc (AES-GCM), accMasked, isDefault }]
+  --   upis:   [{ id, upi, isDefault }]
+  demats          jsonb NOT NULL DEFAULT '[]'::jsonb,
+  banks           jsonb NOT NULL DEFAULT '[]'::jsonb,
+  upis            jsonb NOT NULL DEFAULT '[]'::jsonb,
+  active          boolean NOT NULL DEFAULT true,                          -- Active / InActive
+  remarks         text NOT NULL DEFAULT '' CHECK (length(remarks) <= 300),
+  source          text NOT NULL DEFAULT 'manual' CHECK (source IN ('manual','upload','apply')),
   status          text NOT NULL DEFAULT 'active' CHECK (status IN ('active','archived')),
   created_at      timestamptz NOT NULL DEFAULT now(),
   updated_at      timestamptz NOT NULL DEFAULT now()
 );
 CREATE UNIQUE INDEX IF NOT EXISTS broker_clients_pan_uq ON broker_clients (broker_id, pan_hash);
 CREATE INDEX IF NOT EXISTS broker_clients_broker_idx ON broker_clients (broker_id, status, name);
+
+-- Client bulk upload history. Each row's data is kept encrypted (it holds PAN and account no.).
+CREATE TABLE IF NOT EXISTS broker_client_uploads (
+  id          uuid PRIMARY KEY,
+  broker_id   uuid NOT NULL REFERENCES brokers(id),
+  file_name   text NOT NULL DEFAULT '',
+  total       integer NOT NULL DEFAULT 0,
+  valid       integer NOT NULL DEFAULT 0,
+  invalid     integer NOT NULL DEFAULT 0,
+  created_at  timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS broker_client_uploads_broker_idx ON broker_client_uploads (broker_id, created_at DESC);
+CREATE TABLE IF NOT EXISTS broker_client_upload_rows (
+  id          bigserial PRIMARY KEY,
+  upload_id   uuid NOT NULL REFERENCES broker_client_uploads(id) ON DELETE CASCADE,
+  broker_id   uuid NOT NULL REFERENCES brokers(id),
+  line        integer NOT NULL,
+  valid       boolean NOT NULL,
+  result      text NOT NULL DEFAULT '',     -- added | updated | deactivated | invalid
+  data_enc    text NOT NULL,
+  remarks     text NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS broker_client_upload_rows_idx ON broker_client_upload_rows (broker_id, valid, id DESC);
 
 CREATE SEQUENCE IF NOT EXISTS broker_bid_seq;
 
@@ -44,13 +72,25 @@ CREATE TABLE IF NOT EXISTS broker_bids (
   client_id     uuid NOT NULL REFERENCES broker_clients(id),
   ipo_id        text NOT NULL REFERENCES ipos(id),
   batch_id      uuid,                       -- same value for every row of one bulk apply
-  category      text NOT NULL CHECK (category IN ('retail','shni','bhni','employee','shareholder')),
+  category      text NOT NULL CHECK (category IN ('retail','hni','employee')),
   qty           integer NOT NULL CHECK (qty > 0),
   price         integer NOT NULL CHECK (price > 0),
   cutoff        boolean NOT NULL DEFAULT false,
   amount        bigint NOT NULL CHECK (amount > 0),
   pay_mode      text NOT NULL CHECK (pay_mode IN ('upi','asba')),
   upi           text NOT NULL DEFAULT '',
+  -- Accounts used for this application (copied from the client when placed / modified)
+  dp_type       text NOT NULL DEFAULT '',
+  dp_id         text NOT NULL DEFAULT '',
+  dp_client_id  text NOT NULL DEFAULT '',
+  bank_name     text NOT NULL DEFAULT '',
+  bank_branch   text NOT NULL DEFAULT '',
+  bank_acc_enc  text,
+  bank_ifsc     text NOT NULL DEFAULT '',
+  source        text NOT NULL DEFAULT 'broker' CHECK (source IN ('broker','link')),
+  -- Exchange detail for accepted bids (Bid status screen):
+  --   pan_dp_mismatch | mandate_accepted | mandate_pending | mandate_declined | mandate_rejected | not_received
+  sub_status    text NOT NULL DEFAULT '',
   status        text NOT NULL CHECK (status IN ('queued','submitted','accepted','rejected','cancel_requested','cancelled','allotted','not_allotted')),
   allotted_qty  integer NOT NULL DEFAULT 0,
   exch_ref      text NOT NULL DEFAULT '',

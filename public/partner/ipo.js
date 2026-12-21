@@ -2,19 +2,16 @@
    allotment status), add client, client bulk upload and form printing. Uses the portal's shell and
    transport, handed in by partner.js. No inline handlers (CSP): data-act / data-form / data-input only.
    Applications are saved as "queued" and sent to the exchange by the bidding connector. */
-import { esc, ic, groupIndian, spinner, toast, confirmDlg } from "/js/kit.js";
+import { esc, ic, groupIndian, spinner, toast, confirmDlg, setHTML } from "/js/kit.js";
 
 export const IPO_NAV = [["/ipo", "Dashboard"], ["/ipo/clients", "Add client"], ["/ipo/upload", "Client bulk upload"], ["/ipo/forms", "Form printing"]];
-const CAT = { retail: "Retail", shni: "S-HNI", bhni: "B-HNI", employee: "Employee", shareholder: "Shareholder" };
-const CUTOFF_OK = new Set(["retail", "employee", "shareholder"]);
+const CAT = { retail: "Individual", hni: "HNI", employee: "Employee" };
+const CAT_LONG = { retail: "Individual investor", hni: "High Networth Individual", employee: "Employee" };
+const CUTOFF_OK = new Set(["retail", "employee"]);
 const BS = { queued: "Queued", submitted: "Sent to exchange", accepted: "Accepted", rejected: "Rejected", cancel_requested: "Cancel sent", cancelled: "Cancelled", allotted: "Allotted", not_allotted: "Not allotted" };
 const IS = { upcoming: "Upcoming", open: "Open", closed: "Closed", listed: "Listed" };
 const EDITABLE = new Set(["queued", "submitted", "accepted"]);
 const UPI_MAX = 500000, RETAIL_MAX = 200000, EMPLOYEE_MAX = 500000;
-const CSV_TEMPLATE = "name,pan,mobile,email,dob,family_group,sub_broker,dp_type,dp_id,client_id,upi,bank_name,bank_account,ifsc,category\r\n"
-  + "Ravi Kumar Shah,ABCDE1234F,9876543210,ravi@example.com,1985-04-12,Shah Family,SB01,CDSL,1208160012345678,,ravi@okhdfc,,,,retail\r\n"
-  + "Meena Shah,ABCDE5678K,9876500000,,1988-09-30,Shah Family,SB01,NSDL,IN301234,10293847,,HDFC Bank,50100123456789,HDFC0001234,retail\r\n";
-const CSV_HELP = [["name", "Investor name as on PAN", "Yes"], ["pan", "10-character PAN", "Yes"], ["dp_type", "NSDL or CDSL", "Yes"], ["dp_id", "NSDL: DP ID (IN301234). CDSL: 16-digit BO ID", "Yes"], ["client_id", "NSDL: 8-digit client ID. CDSL: leave blank", "NSDL"], ["upi", "UPI ID (name@bank)", "UPI or bank"], ["bank_name, bank_account, ifsc", "For ASBA, and for bids above ₹5 lakh", "UPI or bank"], ["mobile, email, dob", "Contact details, date as YYYY-MM-DD", "No"], ["family_group", "Group clients together, e.g. Shah Family", "No"], ["sub_broker", "Your sub-broker code for this client", "No"], ["category", "retail, shni, bhni, employee or shareholder", "No (retail)"]];
 const MONS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const sd = s => { if (!s) return "—"; const d = new Date(String(s).slice(0, 10) + "T00:00:00Z"); return `${d.getUTCDate()} ${MONS[d.getUTCMonth()]}`; };
 const range = (a, b) => { const y = String(b).slice(0, 4); return String(a).slice(0, 4) === y ? `${sd(a)} – ${sd(b)} ${y}` : `${sd(a)} ${String(a).slice(0, 4)} – ${sd(b)} ${y}`; };
@@ -23,7 +20,8 @@ const blankClient = () => ({ name: "", pan: "", dob: "", mobile: "", email: "", 
 export function createIpo(X){
   const { S, papi, cache, shell, loading, errorBox, tbl, inr, day, pill, errMsg, focusSoon, st, ok } = X;
   const render = soft => X.render(soft);
-  const I = S.ipo = { f: "all", q: "", cl: { id: null, v: blankClient(), step: 0, err: {}, busy: false, loadedFor: null }, up: { name: "", csv: "", res: null, busy: false, err: "" }, bulk: {}, ap: {}, md: {}, fm: { ipoId: "", sel: {} }, tab: "bid" };
+  const I = S.ipo = { f: "all", q: "", cl: { loadedFor: undefined, tab: 0, err: {}, busy: false, v: null, search: false, group: "" }, up: { tab: "valid", q: "", page: 0, name: "", data: "", busy: false, err: "", res: null },
+    al: { fy: "all", ipoId: "", status: "", applied: { fy: "all", ipoId: "", status: "" }, page: 0, ipoFromUrl: null }, bulk: {}, ap: {}, md: {}, fm: { ipoId: "", sel: {} } };
   const R = {
     dash: () => cache.need("ipo:dash", () => papi("/ipo/dashboard")),
     ipo: id => cache.need("ipo:i:" + id, () => papi(`/ipo/${encodeURIComponent(id)}`)),
@@ -47,25 +45,24 @@ export function createIpo(X){
     if (!CAT[b.category]) E.category = "Choose a category.";
     if (!(Number.isInteger(qty) && qty > 0)) E.qty = "Enter the number of shares.";
     else if (qty % ipo.lot) E.qty = `Use multiples of the lot size (${ipo.lot} shares).`;
-    if (cutoff && !CUTOFF_OK.has(b.category)) E.cutoff = "Only retail, employee and shareholder bids can use cut-off.";
+    if (cutoff && !CUTOFF_OK.has(b.category)) E.cutoff = "Only Individual and Employee bids can use cut-off. HNI bids at a price.";
     if (!(Number.isInteger(price) && price > 0)) E.price = "Enter a whole-rupee price.";
     else if (price < ipo.priceLow || price > ipo.priceHigh) E.price = `Price must be ₹${ipo.priceLow} to ₹${ipo.priceHigh}.`;
     if (Object.keys(E).length) return { E };
     const amt = qty * price, lots = qty / ipo.lot, L = limits(ipo);
     if (L){
-      if ((b.category === "retail" || b.category === "shareholder")){
-        if (L.sme && b.category === "retail" && lots !== L.retail.minLots) E.qty = `SME individual investors apply for exactly ${L.retail.minLots} lots (${L.retail.minShares} shares).`;
-        else if (!L.sme && amt > RETAIL_MAX) E.qty = `Retail is at most ₹2,00,000 (${L.retail.maxLots} lots, ${groupIndian(L.retail.maxShares)} shares).`;
+      if (b.category === "retail"){
+        if (L.sme && lots !== L.retail.minLots) E.qty = `SME individual investors apply for exactly ${L.retail.minLots} lots (${L.retail.minShares} shares).`;
+        else if (!L.sme && amt > RETAIL_MAX) E.qty = `Individual bids are at most ₹2,00,000 (${L.retail.maxLots} lots, ${groupIndian(L.retail.maxShares)} shares). Use HNI above that.`;
       }
       if (b.category === "employee" && amt > EMPLOYEE_MAX) E.qty = "Employee bids are at most ₹5,00,000.";
-      if (b.category === "shni"){ if (lots < L.shni.minLots) E.qty = `S-HNI starts at ${L.shni.minLots} lots (${groupIndian(L.shni.minShares)} shares).`; else if (L.shni.maxLots != null && lots > L.shni.maxLots) E.qty = `S-HNI is at most ${L.shni.maxLots} lots (₹10 lakh). Use B-HNI above that.`; }
-      if (b.category === "bhni" && lots < L.bhni.minLots) E.qty = `B-HNI starts at ${L.bhni.minLots} lots (above ₹10 lakh).`;
+      if (b.category === "hni" && lots < L.hni.minLots) E.qty = `HNI starts at ${L.hni.minLots} lots (${groupIndian(L.hni.minShares)} shares, above ₹2 lakh).`;
     }
     const pay = amt > UPI_MAX || !(client && client.upi) ? "asba" : "upi";
     if (pay === "asba" && !(client && client.hasBank)) E.payment = amt > UPI_MAX ? "Above ₹5 lakh UPI can't be used. Add a bank account to this client." : "This client has no UPI ID or bank account.";
     return { E, amount: amt, pay, lots };
   }
-  const defaultQty = (ipo, cat) => { const L = ipo.limits; if (!L) return ipo.lot; const k = cat === "shni" ? "shni" : cat === "bhni" ? "bhni" : "retail"; return (L[k].minLots || 1) * ipo.lot; };
+  const defaultQty = (ipo, cat) => { const L = ipo.limits; if (!L) return ipo.lot; const k = cat === "hni" ? "hni" : "retail"; return (L[k].minLots || 1) * ipo.lot; };
 
   /* ---------- shared bits ---------- */
   function ipoHeader(ipo){
@@ -90,7 +87,7 @@ export function createIpo(X){
     const act = (i, path, icon, label, full) => i.canBid ? `<a class="iact" href="#/ipo/i/${esc(i.id)}/${path}" title="${full}" aria-label="${full}: ${esc(i.name)}">${ic(icon, 17)}</a>` : `<span class="iact off" title="Bidding closed" aria-hidden="true">${ic(icon, 17)}</span>`;
     const rows = list.map(i => `<tr><td><a class="w7" href="#/ipo/i/${esc(i.id)}/apply">${esc(i.name)}</a><div class="tsub">${esc(i.type)}${i.bids ? ` · ${i.bids} application${i.bids === 1 ? "" : "s"}` : ""}</div></td>
       <td title="${esc(day(i.open))} to ${esc(day(i.close))}">${sd(i.open)} – ${sd(i.close)}</td><td>₹${groupIndian(i.priceLow)}–${groupIndian(i.priceHigh)}</td><td class="r">${groupIndian(i.lot)}</td>
-      <td><a href="#/ipo/i/${esc(i.id)}/status">View</a></td><td><a href="#/ipo/i/${esc(i.id)}/status?tab=allot">View</a></td><td title="${esc(day(i.list))}">${sd(i.list)}</td><td class="r">₹${groupIndian(i.listingPrice != null ? i.priceHigh : i.priceHigh)}</td><td>${ipill(i.status)}</td>
+      <td><a href="#/ipo/i/${esc(i.id)}/status">View</a></td><td><a href="#/ipo/allotment?ipo=${esc(i.id)}">View</a></td><td title="${esc(day(i.list))}">${sd(i.list)}</td><td class="r">₹${groupIndian(i.listingPrice != null ? i.priceHigh : i.priceHigh)}</td><td>${ipill(i.status)}</td>
       <td><div class="iacts">${act(i, "bulk", "users", "Bulk", "Bulk apply")}${act(i, "apply", "user", "Single", "Apply single")}${act(i, "modify", "refresh", "Modify", "Modify / Cancel")}</div></td></tr>`);
     return shell("/ipo", "IPO dashboard", "Apply for your clients, change or cancel applications, and track their status", `${kpis}
       <div class="row" style="justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:12px"><h2 class="w8" style="font-size:16px">IPO</h2><div class="chips" role="group" aria-label="Filter IPOs">${chips.map(([k, l]) => `<button class="chipp" aria-pressed="${I.f === k}" data-act="ipoF" data-v="${k}">${l}</button>`).join("")}</div></div>
@@ -118,7 +115,7 @@ export function createIpo(X){
     const ipo = e.d.ipo, bids = e.d.bids, { clients, groups } = ce.d, B = bulkState(ipo);
     const applied = {}; for (const b of bids) if (!["cancelled", "rejected"].includes(b.status)) applied[b.clientId] = b;
     const t = B.q.trim().toLowerCase();
-    const shown = clients.filter(c => (!B.groups.length || B.groups.includes(c.familyGroup || "—")) && (!t || c.name.toLowerCase().includes(t) || c.pan.toLowerCase().includes(t)));
+    const shown = clients.filter(c => c.active && (!B.groups.length || B.groups.includes(c.familyGroup || "—")) && (!t || c.name.toLowerCase().includes(t) || c.pan.toLowerCase().includes(t)));
     const selectable = shown.filter(c => !applied[c.id]);
     const selIds = selectable.filter(c => B.sel[c.id]).map(c => c.id);
     let total = 0, bad = 0;
@@ -185,7 +182,7 @@ export function createIpo(X){
       <div class="codebox" style="justify-content:center;margin:16px auto;max-width:420px"><div><div class="lbl2">Application number</div><div class="codebig" style="font-size:24px">${esc(A.done.appNo)}</div></div></div>${bpill(A.done.status)}
       <div class="row" style="gap:10px;justify-content:center;margin-top:18px;flex-wrap:wrap"><a class="btnq" href="#/ipo/forms?ipo=${esc(ipo.id)}&ids=${esc(A.done.id)}">${ic("file", 16)} Print form</a><button class="btnp" data-act="apAgain">Apply for another investor</button><a class="btnq" href="#/ipo">IPO dashboard</a></div>
       <div style="margin-top:16px;text-align:left">${queueNote}</div></section>`, back());
-    const inGroup = clients.filter(c => !A.group || c.familyGroup === A.group);
+    const inGroup = clients.filter(c => c.active && (!A.group || c.familyGroup === A.group));
     const picked = A.search && A.clientId ? clients.find(c => c.id === A.clientId) : null;
     const lock = picked ? "disabled" : "";
     const C = picked ? { ...picked, boId: picked.dpType === "CDSL" ? picked.demat : "", bankAccount: "" } : A.c;
@@ -213,10 +210,14 @@ export function createIpo(X){
         ${E._form ? `<p class="ferr" role="alert">${esc(E._form)}</p>` : ""}
         <div class="btnrow"><a class="btnq" href="#/ipo">Back</a><button class="btnp" data-act="apNext" ${ipo.canBid ? "" : "disabled"}>Next</button></div>`;
     } else {
-      const b = A.b, client = picked || { upi: C.upi, hasBank: !!C.bankAccount }, chk = checkBid(ipo, b, client), L = ipo.limits, lots = Number(b.qty) / ipo.lot;
+      const b = A.b, pu = picked && b.upiId ? picked.upis.find(u => u.id === b.upiId) : null, client = picked ? { ...picked, upi: pu ? pu.upi : picked.upi } : { upi: C.upi, hasBank: !!C.bankAccount }, chk = checkBid(ipo, b, client), L = ipo.limits, lots = Number(b.qty) / ipo.lot;
       const showE = { ...chk.E, ...E };
-      const hint = L ? { retail: L.sme ? `${L.retail.minLots} lots (${groupIndian(L.retail.minShares)} shares)` : `1 to ${L.retail.maxLots} lots, up to ₹2 lakh`, shni: `${L.shni.minLots} to ${L.shni.maxLots} lots, ₹2–10 lakh`, bhni: `${L.bhni.minLots}+ lots, above ₹10 lakh`, employee: "Up to ₹5 lakh", shareholder: "Up to ₹2 lakh" }[b.category] : "";
-      body = `<div class="pickd"><span class="av2">${ipoIni(C.name)}</span><div class="f1"><b>${esc(C.name)}</b><span class="mono">${esc(picked ? picked.pan : C.pan.toUpperCase())}</span></div><button class="btns" data-act="apBack">Change</button></div>
+      const hint = L ? { retail: L.sme ? `${L.retail.minLots} lots (${groupIndian(L.retail.minShares)} shares)` : `1 to ${L.retail.maxLots} lots, up to ₹2 lakh`, hni: `${L.hni.minLots}+ lots, above ₹2 lakh, bid at a price`, employee: "Up to ₹5 lakh" }[b.category] : "";
+      const accPick = picked && (picked.demats.length > 1 || picked.upis.length > 1 || picked.banks.length > 1) ? `<div class="frow" style="margin-top:4px">
+          ${picked.demats.length > 1 ? `<div><label class="flbl" for="ap-dm">Demat account</label><select id="ap-dm" class="inp2" data-change="apAcc" data-k="dematId">${picked.demats.map(d => opt(d.id, `${d.dpType} ${d.text}${d.isDefault ? " (default)" : ""}`, b.dematId || (picked.demats.find(x => x.isDefault) || picked.demats[0]).id)).join("")}</select></div>` : ""}
+          ${picked.upis.length > 1 ? `<div><label class="flbl" for="ap-up">UPI ID</label><select id="ap-up" class="inp2" data-change="apAcc" data-k="upiId">${picked.upis.map(u => opt(u.id, `${u.upi}${u.isDefault ? " (default)" : ""}`, b.upiId || (picked.upis.find(x => x.isDefault) || picked.upis[0]).id)).join("")}</select></div>` : ""}
+          ${picked.banks.length > 1 ? `<div><label class="flbl" for="ap-bk">Bank for ASBA</label><select id="ap-bk" class="inp2" data-change="apAcc" data-k="bankId">${picked.banks.map(x => opt(x.id, `${x.bankName} ${x.accMasked}${x.isDefault ? " (default)" : ""}`, b.bankId || (picked.banks.find(y => y.isDefault) || picked.banks[0]).id)).join("")}</select></div>` : ""}</div>` : "";
+      body = `<div class="pickd"><span class="av2">${ipoIni(C.name)}</span><div class="f1"><b>${esc(C.name)}</b><span class="mono">${esc(picked ? picked.pan : C.pan.toUpperCase())}</span></div><button class="btns" data-act="apBack">Change</button></div>${accPick}
         <span class="flbl">Category</span><div class="chips" role="group" aria-label="Category">${Object.entries(CAT).map(([k, l]) => `<button class="chipp" aria-pressed="${b.category === k}" data-act="apCat" data-v="${k}">${l}</button>`).join("")}</div>${hint ? `<p class="hint">${esc(hint)}</p>` : ""}
         <div class="frow" style="margin-top:6px"><div><label class="flbl" for="ap-q">Quantity (shares)</label><div class="stepbox"><button class="btns" data-act="apLot" data-v="-1" aria-label="One lot less">−</button><input id="ap-q" class="inp2" inputmode="numeric" value="${esc(b.qty)}" data-input="apB" data-k="qty" ${showE.qty ? 'aria-invalid="true" aria-describedby="fe-qty"' : ""}><button class="btns" data-act="apLot" data-v="1" aria-label="One lot more">+</button></div><p class="hint">${Number.isInteger(lots) && lots > 0 ? `${lots} lot${lots === 1 ? "" : "s"} · ` : ""}lot of ${groupIndian(ipo.lot)}</p>${fm(showE, "qty")}</div>
           <div><label class="flbl" for="ap-p">Bid price (₹)</label><input id="ap-p" class="inp2" inputmode="numeric" value="${esc(b.cutoff ? String(ipo.priceHigh) : b.price)}" ${b.cutoff ? "disabled" : ""} data-input="apB" data-k="price" ${showE.price ? 'aria-invalid="true" aria-describedby="fe-price"' : ""}>
@@ -272,115 +273,168 @@ export function createIpo(X){
   }
 
   /* =====================================================================
-     Bid status / allotment status
+     Bid status (counts by status, ASBA / UPI) — the dashboard's "View" under Bid status
      ===================================================================== */
   function statusScreen(id){
-    const e = R.ipo(id), s = st(e), tab = query().get("tab") === "allot" ? "allot" : "bid";
-    const title = tab === "allot" ? "Allotment status" : "Bid status";
+    const e = R.ipo(id), de = R.dash(), s = st(e);
+    const title = "Bid status";
     if (s === "notfound") return shell("/ipo", title, "", `<div class="card2"><p class="empty2">IPO not found.</p></div>`, back());
     if (s !== "ok") return shell("/ipo", title, "", s === "loading" ? loading() : errorBox("applications"), back());
-    const { ipo, bids, today } = e.d;
-    const tabs = `<div class="chips" role="tablist" style="margin-bottom:14px"><a class="chipp" role="tab" aria-selected="${tab === "bid"}" aria-pressed="${tab === "bid"}" href="#/ipo/i/${esc(ipo.id)}/status">Bid status</a><a class="chipp" role="tab" aria-selected="${tab === "allot"}" aria-pressed="${tab === "allot"}" href="#/ipo/i/${esc(ipo.id)}/status?tab=allot">Allotment status</a></div>`;
-    const counts = Object.entries(bids.reduce((a, b) => (a[b.status] = (a[b.status] || 0) + 1, a), {})).map(([k, n]) => `${BS[k]} ${n}`).join(" · ");
-    let body;
-    if (tab === "bid"){
-      const rows = bids.map(b => `<tr><td class="mono">${esc(b.appNo)}</td><td class="w7">${esc(b.clientName)}</td><td class="mono">${esc(b.panMasked)}</td><td>${CAT[b.category]}</td><td class="r">${groupIndian(b.qty)}</td><td class="r">${b.cutoff ? "Cut-off" : "₹" + b.price}</td><td class="r">${inr(b.amount)}</td><td>${b.payMode === "upi" ? "UPI" : "ASBA"}</td><td>${bpill(b.status)}${b.exchMsg ? `<div class="tsub">${esc(b.exchMsg)}</div>` : ""}</td><td>${day(b.updatedAt)}</td><td>${EDITABLE.has(b.status) && ipo.canBid ? `<button class="btns" data-act="stModify" data-ipo="${esc(ipo.id)}" data-id="${esc(b.id)}">Modify</button>` : ""}</td></tr>`);
-      body = tbl("Bid status", ["Application no.", "Investor", "PAN", "Category", ">Shares", ">Price", ">Amount", "Pay", "Status", "Updated", ""], rows, "No applications for this IPO yet.");
-    } else {
-      const live = bids.filter(b => !["cancelled", "rejected"].includes(b.status));
-      const out = today >= ipo.allot;
-      const rows = live.map(b => `<tr><td class="mono">${esc(b.appNo)}</td><td class="w7">${esc(b.clientName)}</td><td class="mono">${esc(b.panMasked)}</td><td class="r">${groupIndian(b.qty)}</td><td>${b.status === "allotted" ? bpill("allotted") : b.status === "not_allotted" ? bpill("not_allotted") : `<span class="pl b-wait">${out ? "Awaiting result" : "Allotment on " + esc(day(ipo.allot))}</span>`}</td><td class="r">${b.status === "allotted" ? groupIndian(b.allottedQty) : "—"}</td></tr>`);
-      body = `<p class="note" style="margin-bottom:14px">Allotment ${out ? "was" : "is expected"} on ${day(ipo.allot)}; shares are credited to demat by ${day(ipo.list)} (listing day). Results show here once the registrar's data is in.</p>${tbl("Allotment status", ["Application no.", "Investor", "PAN", ">Applied", "Allotment", ">Allotted"], rows, "No applications for this IPO.")}`;
+    const { ipo, bids, summary } = e.d, pick = query().get("s") || "";
+    const ipos = ((ok(de) || {}).ipos || []);
+    const filters = `<section class="card2 sec" style="margin-bottom:16px"><div class="frow"><div style="max-width:260px"><label class="flbl" for="bs-t" style="margin-top:0">Issue type</label><select id="bs-t" class="inp2" disabled><option>IPO</option></select></div>
+      <div><label class="flbl" for="bs-i" style="margin-top:0">Issue name</label><select id="bs-i" class="inp2" data-change="bsIssue">${(ipos.some(i => i.id === ipo.id) ? ipos : [ipo, ...ipos]).map(i => opt(i.id, i.name, ipo.id)).join("")}</select></div></div></section>`;
+    const rows = summary.map(r => `<tr class="${r.level ? "sub" : "top"}${pick === r.key ? " sel" : ""}"><td>${r.total ? `<a href="#/ipo/i/${esc(ipo.id)}/status?s=${r.key}">${esc(r.label)}</a>` : esc(r.label)}</td><td class="r">${r.asba}</td><td class="r">${r.upi}</td><td class="r w8">${r.total}</td></tr>`);
+    const table = `<div class="card2 tw"><table class="tb bstat" aria-label="Bid status"><thead><tr><th>Issue status</th><th class="r">ASBA</th><th class="r">UPI</th><th class="r">Total</th></tr></thead><tbody>${rows.join("")}</tbody></table></div>`;
+    let list = "";
+    if (pick){
+      const lbl = (summary.find(r => r.key === pick) || {}).label || "";
+      const sel = bids.filter(b => (b.statusKeys || []).includes(pick));
+      list = `<div class="row" style="justify-content:space-between;margin:20px 0 10px;gap:12px"><h2 class="w8" style="font-size:16px">${esc(lbl)} <span class="w6" style="color:var(--muted);font-size:13px">· ${sel.length}</span></h2><a class="btns" href="#/ipo/i/${esc(ipo.id)}/status">Close</a></div>
+        ${tbl(lbl, ["Application no.", "Investor", "PAN", "DP & client ID", "Category", ">Shares", ">Price", ">Amount", "Payment", "Status", ""], sel.map(b => `<tr><td class="mono">${esc(b.appNo)}</td><td class="w7">${esc(b.clientName)}${b.source === "link" ? '<div class="tsub">Applied via your link</div>' : ""}</td><td class="mono">${esc(b.panMasked)}</td><td class="mono">${esc(b.demat)}</td><td>${CAT[b.category]}</td><td class="r">${groupIndian(b.qty)}</td><td class="r">${b.cutoff ? "Cut-off" : "₹" + b.price}</td><td class="r">${inr(b.amount)}</td><td>${b.payMode === "upi" ? `UPI ${esc(b.upi)}` : `ASBA ${esc(b.bankName)}`}</td><td>${bpill(b.status)}</td><td>${EDITABLE.has(b.status) && ipo.canBid ? `<button class="btns" data-act="stModify" data-ipo="${esc(ipo.id)}" data-id="${esc(b.id)}">Modify</button>` : ""}</td></tr>`), "No applications.")}`;
     }
-    return shell("/ipo", title, `${esc(ipo.name)}${counts ? " · " + esc(counts) : ""}`, `${tabs}${body}`, `${back()}${ipo.canBid ? `<a class="btnq" href="#/ipo/i/${esc(ipo.id)}/bulk">${ic("users", 16)} Bulk apply</a>` : ""}`);
+    return shell("/ipo", title, esc(ipo.name), `${filters}${table}${list}<p class="hint" style="margin-top:12px">Click a status to see its applications. “Pending for bid” are saved and waiting to be sent to the exchange.</p>`, `${back()}<a class="btnq" href="#/ipo/allotment?ipo=${esc(ipo.id)}">Allotment report</a>`);
   }
 
   /* =====================================================================
-     Add / edit client
+     Allotment report — the dashboard's "View" under Allotment status
      ===================================================================== */
-  const CL_STEPS = ["Personal details", "Demat account", "Bank & UPI"];
-  const CL_FIELDS = [["name", "pan", "dob", "mobile", "email", "familyGroup", "subBroker", "category"], ["dpType", "dpId", "dpClientId", "boId"], ["upi", "bankName", "bankAccount", "ifsc"]];
-  function clientStepCheck(v, step, editing){
+  function allotScreen(){
+    const qp = query(), A = I.al;
+    if (qp.get("ipo") && A.ipoFromUrl !== qp.get("ipo")){ A.ipoFromUrl = qp.get("ipo"); A.ipoId = qp.get("ipo"); A.applied = { fy: A.fy, ipoId: A.ipoId, status: A.status }; A.page = 0; }
+    const key = `ipo:allot:${A.applied.fy}|${A.applied.ipoId}|${A.applied.status}`;
+    const e = cache.need(key, () => papi(`/allotment?fy=${encodeURIComponent(A.applied.fy)}&ipoId=${encodeURIComponent(A.applied.ipoId)}&status=${encodeURIComponent(A.applied.status)}`)), s = st(e);
+    const d = ok(e) || { years: [], ipos: [], rows: [] };
+    const filters = `<section class="card2 sec" style="margin-bottom:16px"><div class="frow">
+      <div><label class="flbl" for="al-t" style="margin-top:0">Issue type</label><select id="al-t" class="inp2" disabled><option>IPO</option></select></div>
+      <div><label class="flbl" for="al-fy" style="margin-top:0">Financial year</label><select id="al-fy" class="inp2" data-change="alSet" data-k="fy">${opt("all", "All", A.fy)}${d.years.map(y => opt(y, y, A.fy)).join("")}</select></div>
+      <div style="flex:2"><label class="flbl" for="al-i" style="margin-top:0">Issue name</label><select id="al-i" class="inp2" data-change="alSet" data-k="ipoId">${opt("", "All issues", A.ipoId)}${d.ipos.filter(i => A.fy === "all" || i.fy === A.fy).map(i => opt(i.id, i.name, A.ipoId)).join("")}</select></div>
+      <div><label class="flbl" for="al-s" style="margin-top:0">Status</label><select id="al-s" class="inp2" data-change="alSet" data-k="status">${opt("", "All statuses", A.status)}${opt("allotted", "Allotted", A.status)}${opt("not_allotted", "Not allotted", A.status)}${opt("awaiting", "Awaiting allotment", A.status)}</select></div></div>
+      <div class="row" style="gap:10px;margin-top:14px"><button class="btnp" data-act="alSearch">Search</button><button class="btnq" data-act="alExcel" ${d.rows.length ? "" : "disabled"} title="Download Excel">${ic("file", 16)} Excel</button></div></section>`;
+    if (s !== "ok") return shell("/ipo", "Allotment report", "", `${filters}${s === "loading" ? loading() : errorBox("the allotment report")}`, back());
+    const PER = 25, total = d.rows.length, pages = Math.max(1, Math.ceil(total / PER)); A.page = Math.min(A.page, pages - 1);
+    const shown = d.rows.slice(A.page * PER, A.page * PER + PER);
+    const res = { allotted: '<span class="pl b-allotted">Allotted</span>', not_allotted: '<span class="pl b-not_allotted">Not allotted</span>', awaiting: '<span class="pl b-wait">Awaiting</span>' };
+    const rows = shown.map(r => `<tr><td class="w7">${esc(r.ipoName)}</td><td class="mono">${esc(r.appNo)}</td><td>${esc(r.clientName)}</td><td class="mono">${esc(r.panMasked)}</td><td class="mono">${esc(r.demat)}</td><td>${CAT[r.category]}</td><td class="r">${groupIndian(r.qty)}</td><td class="r">${inr(r.amount)}</td><td class="r">${groupIndian(r.allottedQty)}</td><td class="r">${inr(r.allottedAmount)}</td><td>${res[r.status]}${r.remark && !/^(allotted|not allotted|awaiting)/i.test(r.remark) ? `<div class="tsub">${esc(r.remark)}</div>` : ""}</td></tr>`);
+    const pager = `<div class="pager"><span>Showing ${total ? A.page * PER + 1 : 0} to ${Math.min(total, A.page * PER + PER)} of ${total} entries</span><div class="row" style="gap:6px"><button class="btns" data-act="alPage" data-v="-1" ${A.page ? "" : "disabled"} aria-label="Previous page">←</button><button class="btns" data-act="alPage" data-v="1" ${A.page < pages - 1 ? "" : "disabled"} aria-label="Next page">→</button></div></div>`;
+    return shell("/ipo", "Allotment report", "Applications that reached the exchange, with their allotment result", `${filters}${tbl("Allotment report", ["Issue name", "Appl no.", "Investor name", "PAN", "DP & Benf ID", "Category", ">Share applied", ">Applied amt.", ">Allotted share", ">Allotted amt.", "Remark"], rows, "No data for these filters. Applications show here once they're sent to the exchange.").replace('class="tb"', 'class="tb dense"')}${pager}`, back());
+  }
+
+  /* =====================================================================
+     Add / edit client — 4 tabs like the broker's existing portal
+     ===================================================================== */
+  const TAX = { IND: "IND · Individual", HUF: "HUF", NRI: "NRI", CORP: "CORP · Body corporate", TRUST: "TRUST", OTH: "OTH · Others" };
+  const CL_TABS = ["First applicant details", "Depository details", "Bank details", "Bank UPI details"];
+  const TAB_OF = k => k.startsWith("demats") ? 1 : k.startsWith("banks") ? 2 : k.startsWith("upis") ? 3 : 0;
+  const BANKS = ["Airtel Payments Bank", "AU Small Finance Bank Ltd", "Axis Bank Ltd", "Bandhan Bank Ltd", "Bank of Baroda", "Bank of India", "Bank of Maharashtra", "Canara Bank", "Central Bank of India", "City Union Bank Ltd", "CSB Bank Ltd", "DBS Bank India Ltd", "DCB Bank Ltd", "Equitas Small Finance Bank Ltd", "Federal Bank Ltd", "HDFC Bank Ltd", "HSBC", "ICICI Bank Ltd", "IDBI Bank Ltd", "IDFC First Bank Ltd", "Indian Bank", "Indian Overseas Bank", "IndusInd Bank Ltd", "Jammu & Kashmir Bank Ltd", "Karnataka Bank Ltd", "Karur Vysya Bank Ltd", "Kotak Mahindra Bank Ltd", "Punjab & Sind Bank", "Punjab National Bank", "RBL Bank Ltd", "Saraswat Co-operative Bank Ltd", "South Indian Bank Ltd", "Standard Chartered Bank", "State Bank of India", "Tamilnad Mercantile Bank Ltd", "The Ahmedabad Mercantile Co-op Bank Ltd", "The Kalupur Commercial Co-op Bank Ltd", "UCO Bank", "Ujjivan Small Finance Bank Ltd", "Union Bank of India", "YES Bank Ltd"];
+  const blankFull = () => ({ name: "", pan: "", taxStatus: "IND", mobile: "", email: "", pincode: "", address: "", city: "", familyGroup: "", subBroker: "", category: "retail", active: true, demats: [{ dpType: "CDSL", dpId: "", clientId: "", isDefault: true }], banks: [{ bankName: "", account: "", branch: "", ifsc: "", isDefault: true }], upis: [{ upi: "", isDefault: true }] });
+  const fromClient = c => ({ name: c.name, pan: c.pan, taxStatus: c.taxStatus, mobile: c.mobile, email: c.email, pincode: c.pincode, address: c.address, city: c.city, familyGroup: c.familyGroup, subBroker: c.subBroker, category: c.category, active: c.active,
+    demats: c.demats.map(d => ({ id: d.id, dpType: d.dpType, dpId: d.dpType === "CDSL" ? d.text : d.dpId.replace(/^IN/, ""), clientId: d.dpType === "CDSL" ? "" : d.clientId, isDefault: d.isDefault })),
+    banks: c.banks.length ? c.banks.map(b => ({ id: b.id, bankName: b.bankName, account: "", accMasked: b.accMasked, branch: b.branch, ifsc: b.ifsc, isDefault: b.isDefault })) : [{ bankName: "", account: "", branch: "", ifsc: "", isDefault: true }],
+    upis: c.upis.length ? c.upis.map(u => ({ id: u.id, upi: u.upi, isDefault: u.isDefault })) : [{ upi: "", isDefault: true }] });
+  function clientLocalCheck(v, tab, editing){
     const E = {};
-    if (step === 0){
-      if (!v.name.trim()) E.name = "Enter the investor name as on PAN.";
-      if (!editing && !/^[A-Z]{5}[0-9]{4}[A-Z]$/.test(v.pan.trim().toUpperCase())) E.pan = "PAN should be 5 letters, 4 digits, 1 letter (e.g. ABCDE1234F).";
+    if (tab === 0){
+      if (!v.name.trim()) E.name = "Enter the first applicant name as on PAN.";
+      if (!editing){ const p = v.pan.trim().toUpperCase(); if (!/^[A-Z]{5}[0-9]{4}[A-Z]$/.test(p)) E.pan = "PAN should be 5 letters, 4 digits, 1 letter (e.g. ABCDE1234F)."; else { const need = { IND: "P", NRI: "P", HUF: "H", CORP: "C", TRUST: "T" }[v.taxStatus]; if (need && p[3] !== need) E.taxStatus = `This PAN's 4th letter is ${p[3]}, which doesn't match ${v.taxStatus}.`; } }
       if (v.mobile && !/^(\+?91|0)?[6-9]\d{9}$/.test(v.mobile.replace(/[\s-]/g, ""))) E.mobile = "Enter a valid 10-digit mobile number.";
       if (v.email && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(v.email)) E.email = "Enter a valid email address.";
+      if (v.pincode && !/^[1-9]\d{5}$/.test(v.pincode.trim())) E.pincode = "PIN code is 6 digits.";
     }
-    if (step === 1){
-      if (v.dpType === "NSDL"){ if (!/^IN\d{6}$/.test(v.dpId.trim().toUpperCase())) E.dpId = "NSDL DP ID looks like IN301234."; if (!/^\d{8}$/.test(v.dpClientId.trim())) E.dpClientId = "NSDL client ID is 8 digits."; }
-      else if (!/^\d{16}$/.test(v.boId.replace(/\s/g, ""))) E.boId = "CDSL BO ID is 16 digits.";
+    if (tab === 1){
+      const filled = v.demats.filter(d => d.dpId || d.clientId);
+      if (!filled.length) E["demats.0.dpId"] = "Add at least one demat account.";
+      v.demats.forEach((d, i) => { if (!d.dpId && !d.clientId) return; if (d.dpType === "NSDL"){ if (!/^(IN)?\d{6}$/i.test(d.dpId.trim())) E[`demats.${i}.dpId`] = "6 digits after IN"; if (!/^\d{8}$/.test(d.clientId.trim())) E[`demats.${i}.clientId`] = "8 digits"; } else if (!/^\d{16}$/.test(d.dpId.replace(/\s/g, ""))) E[`demats.${i}.dpId`] = "16-digit BO ID"; });
     }
-    if (step === 2){
-      if (v.upi && !/^[a-zA-Z0-9.\-_]{2,64}@[a-zA-Z][a-zA-Z0-9]{1,64}$/.test(v.upi.trim())) E.upi = "UPI ID looks like name@bank.";
-      if (v.bankAccount && !/^\d{6,18}$/.test(v.bankAccount.replace(/\s/g, ""))) E.bankAccount = "Account number is 6 to 18 digits.";
-      if ((v.bankAccount || (editing && editing.hasBank)) && v.ifsc && !/^[A-Z]{4}0[A-Z0-9]{6}$/.test(v.ifsc.trim().toUpperCase())) E.ifsc = "IFSC looks like HDFC0001234.";
-      if (v.bankAccount && !v.ifsc) E.ifsc = "Enter the IFSC for this account.";
-      if (!v.upi.trim() && !v.bankAccount && !(editing && editing.hasBank)) E.upi = "Enter a UPI ID or a bank account, so applications can be paid.";
+    if (tab === 2) v.banks.forEach((b, i) => { if (!b.bankName && !b.account && !b.accMasked) return; if (!b.bankName) E[`banks.${i}.bankName`] = "Choose the bank"; if (!b.accMasked && !/^\d{6,18}$/.test(b.account.replace(/\s/g, ""))) E[`banks.${i}.account`] = "6 to 18 digits"; if (b.account && !/^\d{6,18}$/.test(b.account.replace(/\s/g, ""))) E[`banks.${i}.account`] = "6 to 18 digits"; });
+    if (tab === 3){
+      v.upis.forEach((u, i) => { if (u.upi && !/^[a-zA-Z0-9.\-_]{2,64}@[a-zA-Z][a-zA-Z0-9]{1,64}$/.test(u.upi.trim())) E[`upis.${i}.upi`] = "Looks like 9876543210@ybl"; });
+      if (!v.upis.some(u => u.upi.trim()) && !v.banks.some(b => b.account || b.accMasked)) E["upis.0.upi"] = "Add a UPI ID here or a bank account, so applications can be paid.";
     }
     return E;
   }
+  const clientPayload = v => ({ ...v, pan: v.pan.toUpperCase(),
+    demats: v.demats.filter(d => d.dpId || d.clientId).map(d => ({ id: d.id, dpType: d.dpType, dpId: d.dpType === "NSDL" && /^\d{6}$/.test(d.dpId.trim()) ? "IN" + d.dpId.trim() : d.dpId, clientId: d.clientId, isDefault: d.isDefault })),
+    banks: v.banks.filter(b => b.bankName || b.account || b.accMasked).map(b => ({ id: b.id, bankName: b.bankName, account: b.account, branch: b.branch, ifsc: b.ifsc, isDefault: b.isDefault })),
+    upis: v.upis.filter(u => u.upi.trim()).map(u => ({ id: u.id, upi: u.upi.trim(), isDefault: u.isDefault })) });
+
   function clientScreen(editId){
     const ce = R.clients(), s = st(ce), C = I.cl;
-    const title = editId ? "Edit client" : "Add client";
-    if (s !== "ok") return shell("/ipo/clients", title, "", s === "loading" ? loading() : errorBox("your clients"));
+    if (s !== "ok") return shell("/ipo/clients", "Add client", "", s === "loading" ? loading() : errorBox("your clients"));
     const { clients, groups } = ce.d;
     const editing = editId ? clients.find(c => c.id === editId) : null;
-    if (editId && !editing) return shell("/ipo/clients", title, "", `<div class="card2"><p class="empty2">Client not found.</p></div>`, back("#/ipo/clients", "All clients"));
-    if ((editId || null) !== C.loadedFor){
-      C.loadedFor = editId || null; C.step = 0; C.err = {}; C.busy = false;
-      C.v = editing ? { ...blankClient(), ...editing, boId: editing.dpType === "CDSL" ? editing.demat : "", dpId: editing.dpType === "NSDL" ? editing.dpId : "", dpClientId: editing.dpType === "NSDL" ? editing.dpClientId : "", bankAccount: "", dob: editing.dob || "" } : blankClient();
-    }
+    if (editId && !editing) return shell("/ipo/clients", "Edit client", "", `<div class="card2"><p class="empty2">Client not found.</p></div>`, back("#/ipo/clients", "Add client"));
+    if ((editId || null) !== C.loadedFor){ C.loadedFor = editId || null; C.tab = 0; C.err = {}; C.busy = false; C.v = editing ? fromClient(editing) : blankFull(); if (editing){ C.group = editing.familyGroup || ""; } }
     const v = C.v, E = C.err;
     const inp = (k, label, attrs = "", cls = "") => `<div><label class="flbl" for="cl-${k}">${label}</label><input id="cl-${k}" class="inp2 ${cls}" value="${esc(v[k])}" data-input="cl" data-k="${k}" ${attrs} ${fld(E, k)}>${fm(E, k)}</div>`;
-    const stepper = `<ol class="wsteps three" aria-label="Steps">${CL_STEPS.map((l, i) => `<li class="${i < C.step ? "done" : i === C.step ? "cur" : ""}" ${i === C.step ? 'aria-current="step"' : ""}><button type="button" class="dotbtn" data-act="clGo" data-v="${i}" ${i > C.step ? "disabled" : ""}><span class="dot">${i < C.step ? ic("check", 14) : i + 1}</span><span>${l}</span></button></li>`).join("")}</ol>`;
+    const lf = (list, i, k) => `${list}.${i}.${k}`;
+    const linp = (list, i, k, attrs = "", cls = "") => { const key = lf(list, i, k), x = v[list][i][k] ?? ""; return `<input id="cl-${list}-${i}-${k}" class="inp2 ${cls}" value="${esc(x)}" data-input="clL" data-list="${list}" data-i="${i}" data-k="${k}" ${attrs} ${E[key] ? `aria-invalid="true" aria-describedby="fe-${esc(key)}"` : ""}>${E[key] ? `<p class="ferr" id="fe-${esc(key)}">${esc(E[key])}</p>` : ""}`; };
+    const def = (list, i) => `<label class="ck" style="margin:0"><input type="radio" name="def-${list}" data-change="clDef" data-list="${list}" data-i="${i}" ${v[list][i].isDefault ? "checked" : ""}> <span class="sr">Default</span></label>`;
+    const opts = (list, i) => `<div class="row" style="gap:6px"><button class="btns addb" data-act="clRowAdd" data-list="${list}" ${v[list].length >= 5 ? "disabled" : ""} aria-label="Add another">${ic("plus", 14)} Add</button>${v[list].length > 1 ? `<button class="btns delb" data-act="clRowDel" data-list="${list}" data-i="${i}" aria-label="Delete row ${i + 1}">${ic("trash", 14)}</button>` : ""}</div>`;
+    const errIn = t => Object.keys(E).some(k => k !== "_form" && TAB_OF(k) === t);
+    const tabs = `<div class="ctabs" role="tablist">${CL_TABS.map((l, i) => `<button role="tab" aria-selected="${C.tab === i}" class="ctab${C.tab === i ? " on" : ""}" data-act="clTab" data-v="${i}">${l}${errIn(i) ? ' <span class="edot" aria-label="has errors"></span>' : ""}</button>`).join("")}</div>`;
     let body;
-    if (C.step === 0) body = `<div class="frow">${inp("name", "Investor name (as on PAN)", 'autocomplete="off"')}${editing ? `<div><label class="flbl" for="cl-pan">PAN</label><input id="cl-pan" class="inp2" value="${esc(editing.pan)}" disabled><p class="hint">PAN can't be changed.</p></div>` : inp("pan", "PAN", 'maxlength="10" autocomplete="off" placeholder="ABCDE1234F"', "up")}${inp("dob", "Date of birth", 'type="date"')}</div>
-      <div class="frow">${inp("mobile", "Mobile no.", 'inputmode="numeric" placeholder="98765 43210"')}${inp("email", "Email ID", 'type="email"')}</div>
-      <div class="frow">${inp("familyGroup", "Family group", 'list="grp-list" placeholder="e.g. Shah Family"')}${inp("subBroker", "Sub-broker code", 'placeholder="Optional"', "up")}<div><label class="flbl" for="cl-category">Usual category</label><select id="cl-category" class="inp2" data-change="clSel" data-k="category">${Object.entries(CAT).map(([k, l]) => opt(k, l, v.category)).join("")}</select></div></div>
-      <datalist id="grp-list">${groups.map(g => `<option value="${esc(g)}">`).join("")}</datalist>`;
-    else if (C.step === 1) body = `<span class="flbl">Depository</span><div class="chips" role="group" aria-label="Depository">${["CDSL", "NSDL"].map(t => `<button type="button" class="chipp" aria-pressed="${v.dpType === t}" data-act="clDp" data-v="${t}">${t}</button>`).join("")}</div>
-      ${v.dpType === "NSDL" ? `<div class="frow">${inp("dpId", "DP ID", 'placeholder="IN301234" maxlength="8"', "up")}${inp("dpClientId", "Client ID", 'inputmode="numeric" placeholder="8 digits" maxlength="8"')}</div><p class="hint">Both are on the client's NSDL demat statement or CML.</p>`
-        : `<div class="frow">${inp("boId", "BO ID (16 digits)", 'inputmode="numeric" maxlength="19" placeholder="1208160012345678"')}</div><p class="hint">The 16-digit beneficiary owner ID from the client's CDSL CML.</p>`}`;
-    else body = `<div class="frow">${inp("upi", "UPI ID", 'placeholder="name@okhdfc" autocomplete="off"')}</div><p class="hint">Used for applications up to ₹5 lakh. The client approves the mandate in their UPI app.</p>
-      <h3 class="w8" style="font-size:14px;margin-top:16px">Bank account for ASBA <span class="w6" style="color:var(--muted);font-size:12px">· needed above ₹5 lakh or if there's no UPI</span></h3>
-      <div class="frow">${inp("bankName", "Bank name")}${inp("bankAccount", "Account number", `inputmode="numeric" ${editing && editing.hasBank ? `placeholder="Saved: ${esc(editing.bankMasked)} (leave blank to keep)"` : ""}`)}${inp("ifsc", "IFSC", 'maxlength="11" placeholder="HDFC0001234"', "up")}</div>
-      <div class="review"><h3 class="w8" style="font-size:14px;margin-bottom:8px">Check before saving</h3><dl class="dgrid">${[["Name", v.name], ["PAN", editing ? editing.pan : v.pan.toUpperCase()], ["Mobile", v.mobile || "—"], ["Family group", v.familyGroup || "—"], ["Demat", v.dpType === "NSDL" ? `NSDL ${v.dpId.toUpperCase()} ${v.dpClientId}` : `CDSL ${v.boId}`], ["Category", CAT[v.category]]].map(([l, x]) => `<div><dt>${l}</dt><dd>${esc(x)}</dd></div>`).join("")}</dl></div>`;
-    const form = `<section class="card2 sec"><div class="row" style="justify-content:space-between;gap:12px"><h2>${editing ? `Edit ${esc(editing.name)}` : "New client"}</h2>${editing ? `<a class="btns" href="#/ipo/clients">Add a new client instead</a>` : ""}</div>${stepper}
-      ${E._form ? `<p class="ferr" role="alert">${esc(E._form)}</p>` : ""}${body}
-      <div class="btnrow">${C.step > 0 ? `<button class="btnq" data-act="clPrev">Back</button>` : "<span></span>"}${C.step < 2 ? `<button class="btnp" data-act="clNext">Next</button>` : `<button class="btnp" data-act="clSave" ${C.busy ? "disabled" : ""}>${C.busy ? spinner(true) : editing ? "Save changes" : "Save client"}</button>`}</div></section>`;
+    if (C.tab === 0) body = `<div class="frow">${inp("name", "First applicant name", 'autocomplete="off"', "up")}${editing ? `<div><label class="flbl" for="cl-pan">PAN number</label><input id="cl-pan" class="inp2" value="${esc(editing.pan)}" disabled><p class="hint">PAN can't be changed.</p></div>` : inp("pan", "PAN number", 'maxlength="10" autocomplete="off" placeholder="ABCDE1234F"', "up")}
+        <div><label class="flbl" for="cl-taxStatus">Select status</label><select id="cl-taxStatus" class="inp2" data-change="clSel" data-k="taxStatus" ${fld(E, "taxStatus")}>${Object.entries(TAX).map(([k, l]) => opt(k, l, v.taxStatus)).join("")}</select>${fm(E, "taxStatus")}</div></div>
+      <div class="frow">${inp("mobile", "Mobile number", 'inputmode="numeric" placeholder="98765 43210"')}${inp("email", "Email address", 'type="email"')}${inp("pincode", "PIN code", 'inputmode="numeric" maxlength="6"')}</div>
+      <div class="frow"><div style="flex:2"><label class="flbl" for="cl-address">Address</label><input id="cl-address" class="inp2" value="${esc(v.address)}" data-input="cl" data-k="address" ${fld(E, "address")}>${fm(E, "address")}</div>${inp("city", "City", 'list="city-list"', "up")}</div>
+      <div class="frow">${inp("familyGroup", "Group name", 'list="grp-list" placeholder="e.g. MEHTA"', "up")}${inp("subBroker", "Sub-broker code", 'placeholder="Optional"', "up")}<div><label class="flbl" for="cl-category">Usual category</label><select id="cl-category" class="inp2" data-change="clSel" data-k="category">${Object.entries(CAT).map(([k, l]) => opt(k, l, v.category)).join("")}</select></div></div>
+      <datalist id="grp-list">${groups.map(g => `<option value="${esc(g)}">`).join("")}</datalist><datalist id="city-list">${["AHMEDABAD", "BENGALURU", "CHENNAI", "DELHI", "HYDERABAD", "KOLKATA", "MUMBAI", "MUMBAI", "PUNE", "RAJKOT", "SURAT", "VADODARA"].map(c => `<option value="${c}">`).join("")}</datalist>`;
+    else if (C.tab === 1) body = `<div class="tw"><table class="tb ltab"><thead><tr><th style="width:170px">Depository</th><th>DP ID / Client ID</th><th style="width:80px">Default</th><th style="width:150px">Option</th></tr></thead><tbody>${v.demats.map((d, i) => `<tr>
+        <td><select class="inp2" aria-label="Depository ${i + 1}" data-change="clLsel" data-list="demats" data-i="${i}" data-k="dpType">${opt("NSDL", "NSDL", d.dpType)}${opt("CDSL", "CDSL", d.dpType)}</select></td>
+        <td>${d.dpType === "NSDL" ? `<div class="row" style="gap:10px;align-items:flex-start"><div class="inprefix"><span>IN</span><div>${linp("demats", i, "dpId", 'inputmode="numeric" maxlength="8" placeholder="301234" aria-label="DP ID"')}</div></div><div style="flex:1">${linp("demats", i, "clientId", 'inputmode="numeric" maxlength="8" placeholder="Client ID (8 digits)" aria-label="Client ID"')}</div></div>` : linp("demats", i, "dpId", 'inputmode="numeric" maxlength="16" placeholder="16-digit BO ID, e.g. 1208160012345678" aria-label="BO ID"')}</td>
+        <td>${def("demats", i)}</td><td>${opts("demats", i)}</td></tr>`).join("")}</tbody></table></div><p class="hint">The default demat account is used for applications unless you pick another one.</p>`;
+    else if (C.tab === 2) body = `<div class="tw"><table class="tb ltab"><thead><tr><th>Bank name</th><th>Bank A/c no.</th><th>Location</th><th>IFSC <span class="w5">(optional)</span></th><th style="width:80px">Default</th><th style="width:150px">Option</th></tr></thead><tbody>${v.banks.map((b, i) => `<tr>
+        <td><select class="inp2" aria-label="Bank ${i + 1}" data-change="clLsel" data-list="banks" data-i="${i}" data-k="bankName" ${E[`banks.${i}.bankName`] ? 'aria-invalid="true"' : ""}>${opt("", "Select bank", b.bankName)}${[...new Set([...BANKS, ...(b.bankName ? [b.bankName] : [])])].sort().map(n => opt(n, n, b.bankName)).join("")}</select>${E[`banks.${i}.bankName`] ? `<p class="ferr">${esc(E[`banks.${i}.bankName`])}</p>` : ""}</td>
+        <td>${linp("banks", i, "account", `inputmode="numeric" placeholder="${b.accMasked ? `Saved ${esc(b.accMasked)} (blank keeps it)` : "Bank A/c no."}" aria-label="Account number"`)}</td>
+        <td>${linp("banks", i, "branch", 'list="city-list2" placeholder="Select location" aria-label="Location"', "up")}</td><td>${linp("banks", i, "ifsc", 'maxlength="11" placeholder="HDFC0001234" aria-label="IFSC"', "up")}</td>
+        <td>${def("banks", i)}</td><td>${opts("banks", i)}</td></tr>`).join("")}</tbody></table></div><datalist id="city-list2">${["AHMEDABAD", "BENGALURU", "CHENNAI", "DELHI", "HYDERABAD", "KOLKATA", "MUMBAI", "MUMBAI", "PUNE", "RAJKOT", "SURAT", "VADODARA"].map(c => `<option value="${c}">`).join("")}</datalist>
+      <p class="hint">Bank accounts are used for ASBA applications (needed above ₹5 lakh, or when the client has no UPI). Account numbers are stored encrypted.</p>`;
+    else body = `<div class="tw"><table class="tb ltab"><thead><tr><th>Bank UPI ID</th><th style="width:110px">UPI default</th><th style="width:150px">Option</th></tr></thead><tbody>${v.upis.map((u, i) => `<tr><td>${linp("upis", i, "upi", 'placeholder="9800011122@ybl" autocomplete="off" aria-label="UPI ID"')}</td><td>${def("upis", i)}</td><td>${opts("upis", i)}</td></tr>`).join("")}</tbody></table></div>
+      <p class="hint">The client approves the mandate for each application in this UPI app. UPI works for applications up to ₹5 lakh.</p>`;
+    const inGroup = clients.filter(c => !C.group || c.familyGroup === C.group);
+    const search = `<label class="ck" style="margin:0 0 6px"><input type="checkbox" data-change="clSearch" ${C.search ? "checked" : ""}> <span class="w7" style="color:var(--brandInk)">Search by investor</span></label>
+      ${C.search ? `<div class="frow" style="margin-bottom:6px"><div><label class="flbl" for="cl-sg">Family name</label><select id="cl-sg" class="inp2" data-change="clGroup">${opt("", "Select family", C.group)}${groups.map(g => opt(g, g, C.group)).join("")}</select></div><div><label class="flbl" for="cl-si">Investor name</label><select id="cl-si" class="inp2" data-change="clPick">${opt("", inGroup.length ? "Select investor" : "No clients yet", editId || "")}${inGroup.map(c => opt(c.id, `${c.name} · ${c.panMasked}`, editId || "")).join("")}</select></div></div>` : ""}`;
+    const form = `<section class="card2 sec"><div class="row" style="justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:8px"><h2>${editing ? `Edit ${esc(editing.name)}` : "New client"}</h2>${editing ? `<a class="btns" href="#/ipo/clients">${ic("plus", 14)} New client instead</a>` : ""}</div>
+      ${search}${tabs}${E._form ? `<p class="ferr" role="alert" style="margin-top:12px">${esc(E._form)}</p>` : ""}<div class="ctabbody">${body}</div>
+      <div class="btnrow"><button class="btnq" data-act="clPrev" ${C.tab ? "" : "disabled"}>Previous</button>${C.tab < 3 ? `<button class="btnp" data-act="clNext">Next</button>` : `<button class="btnp" data-act="clSave" ${C.busy ? "disabled" : ""}>${C.busy ? spinner(true) : editing ? "Update client" : "Save client"}</button>`}</div></section>`;
     const t = I.q.trim().toLowerCase();
     const list = clients.filter(c => !t || c.name.toLowerCase().includes(t) || c.pan.toLowerCase().includes(t) || (c.familyGroup || "").toLowerCase().includes(t));
-    const rows = list.map(c => `<tr${c.id === editId ? ' class="sel"' : ""}><td class="w7">${esc(c.name)}</td><td class="mono">${esc(c.pan)}</td><td>${esc(c.familyGroup || "—")}</td><td class="mono">${esc(c.dpType)} ${esc(c.demat)}</td><td>${esc(c.upi || "—")}</td><td>${c.hasBank ? `${esc(c.bankName || "Bank")} ${esc(c.bankMasked)}` : "—"}</td><td class="r">${c.bids}</td><td><div class="row" style="gap:6px"><a class="btns" href="#/ipo/clients/${esc(c.id)}">Edit</a><button class="btns" data-act="clDel" data-id="${esc(c.id)}" data-v="${esc(c.name)}" aria-label="Remove ${esc(c.name)}">${ic("trash", 14)}</button></div></td></tr>`);
+    const rows = list.map(c => `<tr${c.id === editId ? ' class="sel"' : ""}${c.active ? "" : ' class="done"'}><td class="w7">${esc(c.name)}<div class="tsub">${esc(c.taxStatus)}${c.mobile ? ` · ${esc(c.mobile)}` : ""}${c.bids ? ` · ${c.bids} appl.` : ""}</div></td><td class="mono">${esc(c.pan)}</td><td>${esc(c.familyGroup || "—")}</td><td class="mono">${esc(c.demat)}${c.demats.length > 1 ? `<div class="tsub">+${c.demats.length - 1} more</div>` : ""}</td><td>${esc(c.upi || "—")}${c.upis.length > 1 ? `<div class="tsub">+${c.upis.length - 1} more</div>` : ""}</td><td>${c.hasBank ? `${esc(c.bankName)} ${esc(c.bankMasked)}` : "—"}</td><td><button class="tog${c.active ? " on" : ""}" role="switch" aria-checked="${c.active}" data-act="clActive" data-id="${esc(c.id)}" data-v="${c.active ? "0" : "1"}" aria-label="${esc(c.name)} active"><i></i><span>${c.active ? "Active" : "Inactive"}</span></button></td><td><div class="row" style="gap:6px"><a class="btns" href="#/ipo/clients/${esc(c.id)}">Edit</a><button class="btns" data-act="clDel" data-id="${esc(c.id)}" data-v="${esc(c.name)}" aria-label="Remove ${esc(c.name)}">${ic("trash", 14)}</button></div></td></tr>`);
     const listCard = `<div class="row" style="justify-content:space-between;gap:12px;flex-wrap:wrap;margin:22px 0 10px"><h2 class="w8" style="font-size:16px">Your clients <span class="w6" style="color:var(--muted);font-size:13px">· ${clients.length}</span></h2><div class="row" style="gap:8px"><label class="sr" for="cl-q">Search clients</label><input id="cl-q" class="inp2" style="width:240px" placeholder="Search name, PAN or group" value="${esc(I.q)}" data-input="clQ" autocomplete="off"><a class="btnq" href="#/ipo/upload">${ic("file", 16)} Bulk upload</a></div></div>
-      ${tbl("Your clients", ["Name", "PAN", "Family group", "Demat", "UPI ID", "Bank", ">Applications", ""], rows, clients.length ? "No clients match." : "No clients yet. Add one above or upload a list.")}`;
-    return shell("/ipo/clients", title, "Your own investors, ready for single and bulk IPO applications", `${form}${listCard}`);
+      ${tbl("Your clients", ["First applicant", "PAN", "Group", "Demat (default)", "UPI (default)", "Bank (default)", "Active", ""], rows, clients.length ? "No clients match." : "No clients yet. Add one above or upload a list.").replace('class="tb"', 'class="tb dense"')}`;
+    return shell("/ipo/clients", editing ? "Edit client" : "Add client", "Your own investors, ready for single and bulk IPO applications", `${form}${listCard}`);
   }
 
   /* =====================================================================
-     Client bulk upload
+     Client bulk upload — file + submit, downloads, upload history (valid / invalid)
      ===================================================================== */
   function uploadScreen(){
-    const U = I.up, r = U.res;
-    const step1 = `<section class="card2 sec"><div class="row" style="gap:14px;align-items:flex-start;flex-wrap:wrap"><span class="num">1</span><div class="f1"><h2>Download the template</h2><p class="sub">Fill one row per client in Excel or Google Sheets, then save it as CSV.</p>
-      <button class="btnq" style="margin-top:12px" data-act="upTemplate">${ic("file", 16)} Download template (CSV)</button>
-      <details class="more"><summary>What goes in each column</summary><div style="margin-top:8px">${tbl("Columns", ["Column", "What to enter", "Required"], CSV_HELP.map(([c, w, r]) => `<tr><td class="mono">${esc(c)}</td><td style="white-space:normal">${esc(w)}</td><td>${esc(r)}</td></tr>`), "")}</div></details></div></div></section>`;
-    const step2 = `<section class="card2 sec"><div class="row" style="gap:14px;align-items:flex-start;flex-wrap:wrap"><span class="num">2</span><div class="f1"><h2>Upload the file</h2><p class="sub">We check every row first. Nothing is saved until you confirm.</p>
-      <label class="drop" for="up-file">${ic("inbox", 26)}<span class="w7">${U.name ? esc(U.name) : "Choose a CSV file"}</span><span class="hint">${U.name ? "Choose another file" : "Up to 2,000 clients per file"}</span></label><input id="up-file" type="file" accept=".csv,text/csv" class="sr" data-change="upFile">
-      ${U.err ? `<p class="ferr" role="alert">${esc(U.err)}</p>` : ""}${U.busy ? `<p class="hint" style="margin-top:10px">${spinner()} Checking…</p>` : ""}</div></div></section>`;
-    let step3 = "";
-    if (r){
-      const tag = { ok: ["Ready", "s-active"], added: ["Added", "s-paid"], exists: ["Already added", "s-ended"], error: ["Error", "s-rejected"] };
-      const rows = r.rows.filter(x => !I.up.onlyErr || x.status === "error").map(x => `<tr><td class="r">${x.line}</td><td class="w7">${esc(x.name || "—")}</td><td class="mono">${esc(x.pan || "—")}</td><td><span class="pl ${tag[x.status][1]}">${tag[x.status][0]}</span></td><td style="white-space:normal" class="${x.status === "error" ? "neg" : ""}">${esc(x.errors.join(" "))}</td></tr>`);
-      step3 = `<section class="card2 sec"><div class="row" style="gap:14px;align-items:flex-start;flex-wrap:wrap"><span class="num">3</span><div class="f1"><h2>${r.dryRun ? "Check and import" : "Done"}</h2>
-        <div class="kpis" style="margin:12px 0">${(r.dryRun ? [["Ready to add", r.ready], ["Already in your list", r.existing], ["With errors", r.errors]] : [["Added", r.added], ["Already in your list", r.existing], ["Skipped (errors)", r.errors]]).map(([l, n]) => `<div class="card2 kpi"><span>${l}</span><b>${groupIndian(n)}</b></div>`).join("")}</div>
-        ${r.errors ? `<label class="ck"><input type="checkbox" data-change="upOnlyErr" ${I.up.onlyErr ? "checked" : ""}> Show only rows with errors</label>` : ""}
-        <div style="margin-top:10px;max-height:420px;overflow:auto" class="card2">${tbl("Upload check", [">Row", "Name", "PAN", "Result", "Details"], rows, "No rows.")}</div>
-        <div class="btnrow">${r.dryRun ? `<span class="hint">${r.errors ? "Rows with errors are skipped. Fix them in the file and upload again any time." : ""}</span><button class="btnp" data-act="upImport" ${!r.ready || U.busy ? "disabled" : ""}>${U.busy ? spinner(true) : `Add ${groupIndian(r.ready)} client${r.ready === 1 ? "" : "s"}`}</button>` : `<button class="btnq" data-act="upReset">Upload another file</button><a class="btnp" href="#/ipo">Go to IPO dashboard</a>`}</div></div></div></section>`;
-    }
-    return shell("/ipo/upload", "Client bulk upload", "Add many clients at once from a CSV file", `<div class="stack">${step1}${step2}${step3}</div>`, `<a class="btnq" href="#/ipo/clients">${ic("users", 16)} Your clients</a>`);
+    const U = I.up, hk = `ipo:hist:${U.tab}`;
+    const he = cache.need(hk, () => papi(`/clients/uploads?valid=${U.tab === "valid" ? 1 : 0}`)), hs = st(he), h = ok(he) || { rows: [], columns: [], uploads: [] };
+    const top = `<section class="card2 sec" style="margin-bottom:16px"><div class="row" style="gap:12px;flex-wrap:wrap;justify-content:space-between">
+      <div class="row" style="gap:10px;flex-wrap:wrap"><label class="filepick" for="up-file">${ic("file", 16)} <span>${U.name ? esc(U.name) : "Choose file"}</span></label><input id="up-file" type="file" accept=".xls,.xlsx,.csv,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv" class="sr" data-change="upFile">
+        <button class="btnp" data-act="upSubmit" ${U.data && !U.busy ? "" : "disabled"}>${U.busy ? spinner(true) : "Submit"}</button>
+        <button class="btnq" data-act="upTemplate" title="Download the upload template">${ic("file", 16)} Template</button></div>
+      <div class="row" style="gap:10px;flex-wrap:wrap"><button class="btnq" data-act="upExport">${ic("users", 16)} Download existing clients</button><button class="btnp" data-act="shareLink">${ic("share", 16)} Share IPO bidding link</button></div></div>
+      <p class="hint" style="margin-top:10px">Upload the template as .xls, .xlsx or .csv (up to 2,000 rows). A new PAN adds a client, a PAN you already have updates that client and adds any new demat, bank or UPI. Put <b>D</b> in the Action column to make a client inactive.</p>
+      ${U.err ? `<p class="ferr" role="alert">${esc(U.err)}</p>` : ""}
+      ${U.res ? `<div class="${U.res.invalid ? "warnb" : "okb"}" role="status" style="margin-top:12px"><b>${esc(U.res.fileName)}:</b> ${U.res.added} added, ${U.res.updated} updated${U.res.deactivated ? `, ${U.res.deactivated} made inactive` : ""}${U.res.invalid ? `, <b>${U.res.invalid} invalid</b> (see Invalid data below)` : ""}.</div>` : ""}
+      <details class="more"><summary>Template columns</summary><div style="margin-top:8px">${tbl("Template columns", ["Column", "What to enter"], [["Group", "Family / group name, e.g. MEHTA"], ["First Applicant", "Name as on PAN (required)"], ["First Applicant PAN", "10-character PAN (required)"], ["Address, City, Pincode", "Postal address, 6-digit PIN"], ["Tel/Mobile, Email", "Needed for the bidding link"], ["NSDL/CDSL", "Depository (required)"], ["DP ID", "NSDL: IN301234 · CDSL: 16-digit BO ID (required)"], ["Client ID", "NSDL: 8 digits · CDSL: leave blank"], ["ASBA Bank Name, Branch, Account No", "Bank for ASBA (UPI or bank required)"], ["UPI", "UPI ID, e.g. 9800011122@ybl"], ["Status", "IND, HUF, NRI, CORP, TRUST or OTH (blank = IND)"], ["Active/InActive", "Active or InActive (blank = Active)"], ["Action", "Blank or A = add / update, M = modify only, D = make inactive"]].map(([a, b]) => `<tr><td class="w7">${esc(a)}</td><td style="white-space:normal">${esc(b)}</td></tr>`), "")}</div></details></section>`;
+    const q = U.q.trim().toLowerCase();
+    const all = h.rows.filter(r => !q || Object.values(r.data).some(x => String(x).toLowerCase().includes(q)) || r.remarks.toLowerCase().includes(q));
+    const PER = 25, pages = Math.max(1, Math.ceil(all.length / PER)); U.page = Math.min(U.page, pages - 1);
+    const cols = h.columns.length ? h.columns : ["Group", "First Applicant", "First Applicant PAN"];
+    const rows = all.slice(U.page * PER, U.page * PER + PER).map(r => `<tr>${cols.map(c => `<td${/PAN|DP ID|Client ID|Account/.test(c) ? ' class="mono"' : ""}>${esc(r.data[c] || "")}</td>`).join("")}<td style="white-space:normal;min-width:220px" class="${U.tab === "invalid" ? "neg" : ""}">${esc(r.remarks)}<div class="tsub">${esc(r.fileName)} · row ${r.line}</div></td></tr>`);
+    const hist = `<section class="card2 sec"><h2>Upload history</h2>
+      <div class="row" style="justify-content:space-between;gap:12px;flex-wrap:wrap;margin-top:10px"><div class="row" style="gap:6px"><div class="ctabs" role="tablist" style="margin:0">${[["valid", "Valid data"], ["invalid", "Invalid data"]].map(([k, l]) => `<button role="tab" aria-selected="${U.tab === k}" class="ctab${U.tab === k ? " on" : ""}" data-act="upTab" data-v="${k}">${l}</button>`).join("")}</div><button class="btns" data-act="upHistXls" title="Download as Excel" aria-label="Download ${U.tab} data as Excel" ${h.rows.length ? "" : "disabled"}>${ic("file", 14)}</button></div>
+        <div><label class="sr" for="up-q">Search</label><input id="up-q" class="inp2" style="width:240px" placeholder="Search" value="${esc(U.q)}" data-input="upQ" autocomplete="off"></div></div>
+      <div class="card2 tw" style="margin-top:12px">${hs === "loading" ? loading() : hs === "error" ? errorBox("the upload history") : `<table class="tb" aria-label="Upload history"><thead><tr>${cols.map(c => `<th>${esc(c)}</th>`).join("")}<th>Remarks</th></tr></thead><tbody>${rows.join("") || `<tr><td colspan="${cols.length + 1}"><p class="empty2">No record found.</p></td></tr>`}</tbody></table>`}</div>
+      <div class="pager"><span>Showing ${all.length ? U.page * PER + 1 : 0} to ${Math.min(all.length, U.page * PER + PER)} of ${all.length} entries</span><div class="row" style="gap:6px"><button class="btns" data-act="upPage" data-v="-1" ${U.page ? "" : "disabled"} aria-label="Previous page">←</button><button class="btns" data-act="upPage" data-v="1" ${U.page < pages - 1 ? "" : "disabled"} aria-label="Next page">→</button></div></div></section>`;
+    return shell("/ipo/upload", "Client bulk upload", "Add or update many clients at once from Excel", `${top}${hist}`, `<a class="btnq" href="#/ipo/clients">${ic("users", 16)} Add client</a>`);
   }
+
+
 
   /* =====================================================================
      Form printing
@@ -444,6 +498,7 @@ export function createIpo(X){
     if (seg[1] === "clients") return clientScreen(seg[2] ? decodeURIComponent(seg[2]) : null);
     if (seg[1] === "upload") return uploadScreen();
     if (seg[1] === "forms") return formsScreen();
+    if (seg[1] === "allotment") return allotScreen();
     if (seg[1] === "i" && seg[2]){
       const id = decodeURIComponent(seg[2]);
       if (seg[3] === "bulk") return bulkScreen(id);
@@ -456,9 +511,46 @@ export function createIpo(X){
   const curIpoId = () => { const seg = location.hash.slice(1).split("?")[0].split("/").filter(Boolean); return seg[0] === "ipo" && seg[1] === "i" ? decodeURIComponent(seg[2] || "") : ""; };
   const curIpo = () => { const e = cache.peek("ipo:i:" + curIpoId()); return e && e.s === "ok" ? e.d.ipo : null; };
   const clientsData = () => ok(cache.peek("ipo:clients")) || { clients: [], groups: [] };
-  function download(name, text){
-    const url = URL.createObjectURL(new Blob([text], { type: "text/csv;charset=utf-8" }));
+  const XLSX_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+  function downloadB64(name, b64){
+    const bin = atob(b64), bytes = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    const url = URL.createObjectURL(new Blob([bytes], { type: XLSX_MIME }));
     const a = document.createElement("a"); a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 2000);
+  }
+  async function fetchFile(path, el){
+    if (el) el.disabled = true;
+    try { const f = await papi(path); downloadB64(f.fileName, f.data); } catch (e){ toast(errMsg(e), 24); } finally { if (el) el.disabled = false; }
+  }
+  /* new investor in Apply single: flat form → client payload, and server field keys back to form keys */
+  const taxFromPan = p => ({ P: "IND", H: "HUF", C: "CORP", T: "TRUST" })[String(p).toUpperCase()[3]] || "OTH";
+  const apClientPayload = c => { const pan = c.pan.trim().toUpperCase(); return { name: c.name, pan, taxStatus: taxFromPan(pan), mobile: c.mobile, email: c.email, familyGroup: c.familyGroup, category: "retail",
+    demats: [c.dpType === "NSDL" ? { dpType: "NSDL", dpId: c.dpId, clientId: c.dpClientId, isDefault: true } : { dpType: "CDSL", dpId: c.boId, clientId: "", isDefault: true }],
+    banks: c.bankAccount ? [{ bankName: c.bankName, account: c.bankAccount, ifsc: c.ifsc, branch: "", isDefault: true }] : [], upis: c.upi.trim() ? [{ upi: c.upi.trim(), isDefault: true }] : [] }; };
+  const AP_KEYS = { "demats.0.dpId": c => c.dpType === "NSDL" ? "dpId" : "boId", "demats.0.clientId": () => "dpClientId", "demats.0.dpType": () => "dpType", "upis.0.upi": () => "upi", "banks.0.account": () => "bankAccount", "banks.0.bankName": () => "bankName", "banks.0.ifsc": () => "ifsc", taxStatus: () => "pan" };
+  const apFields = (f, c) => { const o = {}; for (const [k, v] of Object.entries(f || {})) o[AP_KEYS[k] ? AP_KEYS[k](c) : k] = v; return o; };
+  function apLocalCheck(c){
+    const E = {}, pan = c.pan.trim().toUpperCase();
+    if (!/^[A-Z]{5}[0-9]{4}[A-Z]$/.test(pan)) E.pan = "PAN should be 5 letters, 4 digits, 1 letter (e.g. ABCDE1234F).";
+    if (!c.name.trim()) E.name = "Enter the investor's name as on PAN.";
+    if (c.mobile && !/^(\+?91|0)?[6-9]\d{9}$/.test(c.mobile.replace(/[\s-]/g, ""))) E.mobile = "Enter a valid 10-digit mobile number.";
+    if (c.email && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(c.email)) E.email = "Enter a valid email address.";
+    if (c.dpType === "NSDL"){ if (!/^(IN)?\d{6}$/i.test(c.dpId.trim())) E.dpId = "DP ID is IN followed by 6 digits."; if (!/^\d{8}$/.test(c.dpClientId.trim())) E.dpClientId = "Client ID is 8 digits."; }
+    else if (!/^\d{16}$/.test(c.boId.replace(/\s/g, ""))) E.boId = "BO ID is 16 digits.";
+    if (c.upi && !/^[a-zA-Z0-9.\-_]{2,64}@[a-zA-Z][a-zA-Z0-9]{1,64}$/.test(c.upi.trim())) E.upi = "Looks like 9876543210@ybl";
+    if (c.bankAccount && !/^\d{6,18}$/.test(c.bankAccount.replace(/\s/g, ""))) E.bankAccount = "6 to 18 digits.";
+    if (c.bankAccount && !c.bankName.trim()) E.bankAccount = "Enter the bank name too.";
+    if (!c.upi.trim() && !c.bankAccount) E.upi = "Add a UPI ID, or a bank account below for ASBA.";
+    return E;
+  }
+  function infoModal(title, html){
+    const old = document.getElementById("ipo-modal"); if (old) old.remove();
+    const w = document.createElement("div"); w.id = "ipo-modal"; w.className = "imodal"; w.setAttribute("role", "dialog"); w.setAttribute("aria-modal", "true"); w.setAttribute("aria-labelledby", "ipo-modal-t");
+    setHTML(w, `<div class="imodal-box"><h2 id="ipo-modal-t">${esc(title)}</h2><div class="imodal-body">${html}</div><div class="btnrow" style="justify-content:flex-end"><button class="btnp" data-modal-close>Okay</button></div></div>`);
+    const close = () => { w.remove(); document.removeEventListener("keydown", onKey); };
+    const onKey = ev => { if (ev.key === "Escape") close(); };
+    w.addEventListener("click", ev => { if (ev.target === w || ev.target.closest("[data-modal-close]")) close(); });
+    document.addEventListener("keydown", onKey); document.body.appendChild(w); setTimeout(() => { const b = w.querySelector("[data-modal-close]"); if (b) b.focus(); }, 30);
+    return w;
   }
   async function placeBulk(ipo, B, rows){
     B.busy = true; B.err = ""; render(true);
@@ -476,7 +568,7 @@ export function createIpo(X){
       const { clients } = clientsData(); const bids = (ok(cache.peek("ipo:i:" + ipo.id)) || {}).bids || [];
       const applied = new Set(bids.filter(b => !["cancelled", "rejected"].includes(b.status)).map(b => b.clientId));
       const t = B.q.trim().toLowerCase();
-      const shown = clients.filter(c => !applied.has(c.id) && (!B.groups.length || B.groups.includes(c.familyGroup || "—")) && (!t || c.name.toLowerCase().includes(t) || c.pan.toLowerCase().includes(t)));
+      const shown = clients.filter(c => c.active && !applied.has(c.id) && (!B.groups.length || B.groups.includes(c.familyGroup || "—")) && (!t || c.name.toLowerCase().includes(t) || c.pan.toLowerCase().includes(t)));
       const target = shown.some(c => B.sel[c.id]) ? shown.filter(c => B.sel[c.id]) : shown;
       for (const c of target){ delete B.rows[c.id]; B.sel[c.id] = true; }
       render(true); toast(`Set for ${target.length} client${target.length === 1 ? "" : "s"}.`, 24);
@@ -498,24 +590,26 @@ export function createIpo(X){
       const ipo = curIpo(); if (!ipo) return; const A = apState(ipo);
       if (A.search && A.clientId){ A.step = 1; A.err = {}; const c = clientsData().clients.find(x => x.id === A.clientId); if (c && c.category && CAT[c.category]){ A.b.category = c.category; A.b.cutoff = CUTOFF_OK.has(c.category); A.b.qty = String(defaultQty(ipo, c.category)); } render(); return; }
       if (A.search && !A.clientId){ A.err = { clientId: "Select an investor, or untick “Search by investor” to enter a new one." }; render(true); focusSoon("#ap-c"); return; }
-      const E = { ...clientStepCheck(A.c, 0, null), ...clientStepCheck(A.c, 1, null), ...clientStepCheck(A.c, 2, null) };
+      const E = apLocalCheck(A.c);
       A.err = E; if (Object.keys(E).length){ render(true); focusSoon("[aria-invalid=true]"); return; }
       A.step = 1; render();
     },
     async apSubmit(){
       const ipo = curIpo(); if (!ipo) return; const A = apState(ipo); if (A.busy) return;
       const picked = A.search && A.clientId ? clientsData().clients.find(c => c.id === A.clientId) : null;
-      const chk = checkBid(ipo, A.b, picked || { upi: A.c.upi, hasBank: !!A.c.bankAccount });
+      const pu = picked && A.b.upiId ? picked.upis.find(u => u.id === A.b.upiId) : null;
+      const chk = checkBid(ipo, A.b, picked ? { ...picked, upi: pu ? pu.upi : picked.upi } : { upi: A.c.upi, hasBank: !!A.c.bankAccount });
       if (Object.keys(chk.E).length){ A.err = {}; render(true); focusSoon("[aria-invalid=true]"); return; }
       const bid = { category: A.b.category, qty: Number(A.b.qty), price: Number(A.b.price), cutoff: !!A.b.cutoff };
-      const body = picked ? { ipoId: ipo.id, bids: [{ ...bid, clientId: picked.id }] } : { ipoId: ipo.id, client: { ...A.c, pan: A.c.pan.toUpperCase() }, bid };
+      const acc = {}; for (const k of ["dematId", "upiId", "bankId"]) if (A.b[k]) acc[k] = A.b[k];
+      const body = picked ? { ipoId: ipo.id, bids: [{ ...bid, ...acc, clientId: picked.id }] } : { ipoId: ipo.id, client: apClientPayload(A.c), bid };
       A.busy = true; A.err = {}; render(true);
       try {
         const r = await papi("/bids", { method: "POST", body });
         A.busy = false; const res = r.results[0];
-        if (!res || !res.ok){ A.err = { ...(res && res.fields || {}), _form: res ? res.error : "Not placed." }; render(true); return; }
+        if (!res || !res.ok){ A.err = { ...apFields(res && res.fields, A.c), _form: res ? res.error : "Not placed." }; render(true); return; }
         A.done = { ...res.bid, clientName: res.clientName }; refresh(); render(); toast("Application placed.", 24);
-      } catch (e){ A.busy = false; if (e.fields && !picked){ A.step = 0; A.err = { ...e.fields, _form: errMsg(e) }; } else A.err = { _form: errMsg(e) }; render(); }
+      } catch (e){ A.busy = false; if (e.fields && !picked){ A.step = 0; A.err = { ...apFields(e.fields, A.c), _form: errMsg(e) }; } else A.err = { _form: errMsg(e) }; render(); }
     },
     mdView(){ const ipo = curIpo(); if (!ipo) return; const M = mdState(ipo.id); if (!M.bidId){ M.err = { bidId: "Select an application number." }; render(true); return; } M.err = {}; M.view = true; M.edit = null; render(true); },
     async mdSave(){
@@ -534,31 +628,43 @@ export function createIpo(X){
       });
     },
     stModify(el){ const M = mdState(el.dataset.ipo); M.bidId = el.dataset.id; M.view = true; M.edit = null; M.search = false; location.hash = `#/ipo/i/${encodeURIComponent(el.dataset.ipo)}/modify`; },
-    clGo(el){ I.cl.step = Number(el.dataset.v); I.cl.err = {}; render(); },
-    clPrev(){ I.cl.step = Math.max(0, I.cl.step - 1); I.cl.err = {}; render(); },
-    clDp(el){ I.cl.v.dpType = el.dataset.v; I.cl.err = {}; render(true); },
+    /* bid status / allotment */
+    alSearch(){ const A = I.al; A.applied = { fy: A.fy, ipoId: A.ipoId, status: A.status }; A.page = 0; cache.clear("ipo:allot:"); render(); },
+    alExcel(el){ const A = I.al.applied; fetchFile(`/allotment/export?fy=${encodeURIComponent(A.fy)}&ipoId=${encodeURIComponent(A.ipoId)}&status=${encodeURIComponent(A.status)}`, el); },
+    alPage(el){ I.al.page = Math.max(0, I.al.page + Number(el.dataset.v)); render(true); },
+    /* add / edit client */
+    clTab(el){ const C = I.cl, t = Number(el.dataset.v); if (t > C.tab){ for (let i = C.tab; i < t; i++){ const E = clientLocalCheck(C.v, i, !!C.loadedFor); if (Object.keys(E).length){ C.tab = i; C.err = E; render(); focusSoon("[aria-invalid=true]"); return; } } } C.tab = t; C.err = {}; render(); },
+    clPrev(){ const C = I.cl; C.tab = Math.max(0, C.tab - 1); C.err = {}; render(); },
     clNext(){
-      const C = I.cl, editing = C.loadedFor ? clientsData().clients.find(c => c.id === C.loadedFor) : null;
-      const E = clientStepCheck(C.v, C.step, editing); C.err = E;
+      const C = I.cl, E = clientLocalCheck(C.v, C.tab, !!C.loadedFor); C.err = E;
       if (Object.keys(E).length){ render(true); focusSoon("[aria-invalid=true]"); return; }
-      C.step++; render(); focusSoon(`#cl-${CL_FIELDS[C.step][0]}`);
+      C.tab = Math.min(3, C.tab + 1); render();
     },
     async clSave(){
       const C = I.cl; if (C.busy) return;
       const editing = C.loadedFor ? clientsData().clients.find(c => c.id === C.loadedFor) : null;
-      for (let s = 0; s < 3; s++){ const E = clientStepCheck(C.v, s, editing); if (Object.keys(E).length){ C.step = s; C.err = E; render(); focusSoon("[aria-invalid=true]"); return; } }
-      C.busy = true; render(true);
-      const body = { ...C.v, pan: C.v.pan.toUpperCase() };
+      for (let t = 0; t < 4; t++){ const E = clientLocalCheck(C.v, t, !!editing); if (Object.keys(E).length){ C.tab = t; C.err = E; render(); focusSoon("[aria-invalid=true]"); return; } }
+      C.busy = true; C.err = {}; render(true);
+      const body = clientPayload(C.v);
       try {
         if (editing) await papi(`/clients/${encodeURIComponent(editing.id)}`, { method: "PUT", body });
         else await papi("/clients", { method: "POST", body });
-        C.busy = false; refresh(); C.loadedFor = "__reset"; toast(editing ? "Client updated." : `${C.v.name} added.`, 24);
+        C.busy = false; refresh();
+        infoModal("Important message", `<p>${editing ? "Client updated successfully." : "Client created successfully."}</p><p class="hint">${esc(body.name)} · ${esc(editing ? editing.panMasked : body.pan)}</p>`);
+        C.loadedFor = undefined;
         if (editing) location.hash = "#/ipo/clients"; else render();
       } catch (e){
         C.busy = false;
-        if (e.fields){ C.err = e.fields; const s = CL_FIELDS.findIndex(fs => fs.some(f => e.fields[f])); if (s >= 0) C.step = s; } else C.err = { _form: errMsg(e) };
+        if (e.fields && Object.keys(e.fields).length){ C.err = { ...e.fields, _form: errMsg(e) }; C.tab = TAB_OF(Object.keys(e.fields)[0]); } else C.err = { _form: errMsg(e) };
         render(); focusSoon("[aria-invalid=true]");
       }
+    },
+    clRowAdd(el){ const L = I.cl.v[el.dataset.list]; if (L.length >= 5) return; L.push(el.dataset.list === "demats" ? { dpType: "CDSL", dpId: "", clientId: "", isDefault: false } : el.dataset.list === "banks" ? { bankName: "", account: "", branch: "", ifsc: "", isDefault: false } : { upi: "", isDefault: false }); render(true); },
+    clRowDel(el){ const L = I.cl.v[el.dataset.list], i = Number(el.dataset.i); if (L.length < 2) return; const wasDef = L[i].isDefault; L.splice(i, 1); if (wasDef) L[0].isDefault = true; I.cl.err = {}; render(true); },
+    async clActive(el){
+      el.disabled = true;
+      try { await papi(`/clients/${encodeURIComponent(el.dataset.id)}/active`, { method: "POST", body: { active: el.dataset.v === "1" } }); cache.clear("ipo:clients"); render(true); toast(el.dataset.v === "1" ? "Client is active." : "Client is inactive. They won't show in bulk apply.", 24); }
+      catch (e){ el.disabled = false; toast(errMsg(e), 24); }
     },
     clDel(el){
       confirmDlg(`Remove ${el.dataset.v}?`, "They're removed from your client list. Past applications stay in your records.", "Remove", async () => {
@@ -566,13 +672,32 @@ export function createIpo(X){
         catch (e){ toast(errMsg(e), 24); }
       });
     },
-    upTemplate(){ download("iposaathi-clients-template.csv", CSV_TEMPLATE); },
-    async upImport(){
-      const U = I.up; if (U.busy || !U.csv) return; U.busy = true; render(true);
-      try { U.res = await papi("/clients/import", { method: "POST", body: { csv: U.csv, dryRun: false } }); U.busy = false; refresh(); render(); toast(`${U.res.added} client${U.res.added === 1 ? "" : "s"} added.`, 24); }
-      catch (e){ U.busy = false; U.err = errMsg(e); render(); }
+    /* client bulk upload */
+    async upSubmit(){
+      const U = I.up; if (U.busy || !U.data) return; U.busy = true; U.err = ""; U.res = null; render(true);
+      try {
+        U.res = await papi("/clients/upload", { method: "POST", body: { fileName: U.name, data: U.data } });
+        U.busy = false; U.data = ""; U.tab = U.res.invalid && !(U.res.added + U.res.updated + U.res.deactivated) ? "invalid" : "valid"; U.page = 0;
+        refresh(); render(); toast(`${U.res.added} added, ${U.res.updated} updated${U.res.invalid ? `, ${U.res.invalid} invalid` : ""}.`, 24);
+      } catch (e){ U.busy = false; U.err = (e.fields && (e.fields.file || e.fields.data)) || errMsg(e); render(); }
     },
-    upReset(){ I.up = { name: "", csv: "", res: null, busy: false, err: "" }; render(); },
+    upTemplate(el){ fetchFile("/clients/template", el); },
+    upExport(el){ fetchFile("/clients/export", el); },
+    upHistXls(el){ fetchFile(`/clients/uploads/export?valid=${I.up.tab === "valid" ? 1 : 0}`, el); },
+    upTab(el){ I.up.tab = el.dataset.v; I.up.page = 0; render(); },
+    upPage(el){ I.up.page = Math.max(0, I.up.page + Number(el.dataset.v)); render(true); },
+    async shareLink(el){
+      el.disabled = true;
+      try {
+        const d = await papi("/bidding-link"); el.disabled = false;
+        const msg = `Apply for IPOs through ${d.firm}: ${d.url}`;
+        const m = infoModal("Share IPO bidding link", `<p>Send this link to your clients. They pick an open IPO, enter their PAN and the mobile number you saved for them, and the application is placed under your broker code.</p>
+          <div class="linkbox"><input class="inp2" readonly value="${esc(d.url)}" aria-label="Bidding link" id="ipo-link"><button class="btnq" data-copy>${ic("copy", 16)} Copy</button></div>
+          <div class="row" style="gap:8px;margin-top:10px;flex-wrap:wrap"><a class="btnq" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(msg)}">${ic("share", 16)} Share on WhatsApp</a><a class="btnq" href="mailto:?subject=${encodeURIComponent("Apply for IPOs")}&body=${encodeURIComponent(msg)}">Email</a></div>
+          <p class="hint">Only clients saved in your list (and active) can apply through it.</p>`);
+        m.querySelector("[data-copy]").addEventListener("click", async ev => { const inp = m.querySelector("#ipo-link"); try { await navigator.clipboard.writeText(d.url); } catch { inp.select(); document.execCommand("copy"); } ev.currentTarget.textContent = "Copied"; });
+      } catch (e){ el.disabled = false; toast(errMsg(e), 24); }
+    },
     async fmPrint(){
       if (I.fm.busy) return; const ids = Object.keys(I.fm.sel).filter(k => I.fm.sel[k]); if (!ids.length) return;
       I.fm.busy = true; render(true);
@@ -600,13 +725,13 @@ export function createIpo(X){
     bAll(el){
       const ipo = curIpo(); if (!ipo) return; const B = bulkState(ipo), { clients } = clientsData(), bids = (ok(cache.peek("ipo:i:" + ipo.id)) || {}).bids || [];
       const applied = new Set(bids.filter(b => !["cancelled", "rejected"].includes(b.status)).map(b => b.clientId)), t = B.q.trim().toLowerCase();
-      for (const c of clients) if (!applied.has(c.id) && (!B.groups.length || B.groups.includes(c.familyGroup || "—")) && (!t || c.name.toLowerCase().includes(t) || c.pan.toLowerCase().includes(t))) B.sel[c.id] = el.checked;
+      for (const c of clients) if (c.active && !applied.has(c.id) && (!B.groups.length || B.groups.includes(c.familyGroup || "—")) && (!t || c.name.toLowerCase().includes(t) || c.pan.toLowerCase().includes(t))) B.sel[c.id] = el.checked;
       render(true);
     },
     bRow(el){ const ipo = curIpo(); if (!ipo) return; const B = bulkState(ipo), id = el.dataset.id, r = B.rows[id] = { ...(B.rows[id] || {}) }; r[el.dataset.k] = el.value; if (el.dataset.k === "category"){ if (!CUTOFF_OK.has(el.value)) r.cutoff = false; r.qty = String(defaultQty(ipo, el.value)); } B.sel[id] = true; render(true); },
     apSearch(el){ const ipo = curIpo(); if (!ipo) return; const A = apState(ipo); A.search = el.checked; A.clientId = ""; A.err = {}; render(true); },
     apGroup(el){ const ipo = curIpo(); if (!ipo) return; const A = apState(ipo); A.group = el.value; A.clientId = ""; render(true); },
-    apClient(el){ const ipo = curIpo(); if (!ipo) return; const A = apState(ipo); A.clientId = el.value; A.err = {}; render(true); },
+    apClient(el){ const ipo = curIpo(); if (!ipo) return; const A = apState(ipo); A.clientId = el.value; A.b.dematId = A.b.upiId = A.b.bankId = ""; A.err = {}; render(true); },
     apCsel(el){ const ipo = curIpo(); if (!ipo) return; apState(ipo).c[el.dataset.k] = el.value; render(true); },
     apCut(el){ const ipo = curIpo(); if (!ipo) return; const A = apState(ipo); A.b.cutoff = el.checked; if (el.checked) A.b.price = String(ipo.priceHigh); render(true); },
     mdSearch(el){ const ipo = curIpo(); if (!ipo) return; const M = mdState(ipo.id); M.search = el.checked; M.group = ""; M.clientId = ""; render(true); },
@@ -621,21 +746,24 @@ export function createIpo(X){
       if (el.dataset.k === "category" && !CUTOFF_OK.has(ed.category)) ed.cutoff = false;
       M.err = {}; render(true);
     },
-    clSel(el){ I.cl.v[el.dataset.k] = el.value; },
-    upOnlyErr(el){ I.up.onlyErr = el.checked; render(true); },
+    apAcc(el){ const ipo = curIpo(); if (!ipo) return; apState(ipo).b[el.dataset.k] = el.value; render(true); },
+    bsIssue(el){ location.hash = `#/ipo/i/${encodeURIComponent(el.value)}/status`; },
+    alSet(el){ const A = I.al; A[el.dataset.k] = el.value; if (el.dataset.k === "fy") A.ipoId = ""; render(true); },
+    clSel(el){ I.cl.v[el.dataset.k] = el.value; if (I.cl.err[el.dataset.k]){ delete I.cl.err[el.dataset.k]; render(true); } },
+    clLsel(el){ const row = I.cl.v[el.dataset.list][Number(el.dataset.i)]; row[el.dataset.k] = el.value; if (el.dataset.k === "dpType"){ row.dpId = ""; row.clientId = ""; } I.cl.err = {}; render(true); },
+    clDef(el){ I.cl.v[el.dataset.list].forEach((r, i) => { r.isDefault = i === Number(el.dataset.i); }); render(true); },
+    clSearch(el){ I.cl.search = el.checked; render(true); },
+    clGroup(el){ I.cl.group = el.value; render(true); },
+    clPick(el){ location.hash = el.value ? `#/ipo/clients/${encodeURIComponent(el.value)}` : "#/ipo/clients"; },
     upFile(el){
       const f = el.files && el.files[0]; if (!f) return;
-      const U = I.up; U.name = f.name; U.err = ""; U.res = null;
-      if (f.size > 2 * 1024 * 1024){ U.err = "The file is larger than 2 MB. Split it into smaller files."; render(); return; }
-      if (/\.xlsx?$/i.test(f.name)){ U.err = "That's an Excel file. In Excel use File › Save As › CSV, then upload the .csv file."; render(); return; }
+      const U = I.up; U.name = f.name; U.err = ""; U.res = null; U.data = "";
+      if (!/\.(xlsx?|csv)$/i.test(f.name)){ U.err = "Choose an Excel (.xls, .xlsx) or .csv file."; render(); return; }
+      if (f.size > 5 * 1024 * 1024){ U.err = "The file is larger than 5 MB. Split it into smaller files."; render(); return; }
       const rd = new FileReader();
-      rd.onload = async () => {
-        U.csv = String(rd.result || ""); U.busy = true; render();
-        try { U.res = await papi("/clients/import", { method: "POST", body: { csv: U.csv, dryRun: true } }); U.busy = false; render(); }
-        catch (e){ U.busy = false; U.err = (e.fields && e.fields.csv) || errMsg(e); render(); }
-      };
+      rd.onload = () => { const r = String(rd.result || ""); U.data = r.slice(r.indexOf(",") + 1); render(true); };
       rd.onerror = () => { U.err = "Couldn't read that file."; render(); };
-      rd.readAsText(f);
+      rd.readAsDataURL(f);
     },
     fmIssue(el){ I.fm.ipoId = el.value; I.fm.sel = {}; location.hash = "#/ipo/forms"; render(); },
     fmSel(el){ I.fm.sel[el.dataset.id] = el.checked; render(true); },
@@ -652,6 +780,8 @@ export function createIpo(X){
     if (k === "apB" && ipo){ const A = apState(ipo); A.b[el.dataset.k] = el.value.replace(/[^\d]/g, ""); A.err = {}; return render(true), true; }
     if (k === "mdEdit" && ipo){ CHANGE.mdEdit(el); return true; }
     if (k === "cl"){ I.cl.v[el.dataset.k] = el.value; if (I.cl.err[el.dataset.k]){ delete I.cl.err[el.dataset.k]; render(true); } return true; }
+    if (k === "clL"){ const key = `${el.dataset.list}.${el.dataset.i}.${el.dataset.k}`; I.cl.v[el.dataset.list][Number(el.dataset.i)][el.dataset.k] = el.value; if (I.cl.err[key]){ delete I.cl.err[key]; render(true); } return true; }
+    if (k === "upQ"){ I.up.q = el.value; I.up.page = 0; return render(true), true; }
     if (k === "clQ"){ I.q = el.value; return render(true), true; }
     return false;
   }

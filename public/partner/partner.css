@@ -201,3 +201,54 @@ a.chipp{display:inline-flex;align-items:center}
 .tb.dense th:first-child,.tb.dense td:first-child{padding-left:16px}
 .legend{display:flex;gap:16px;flex-wrap:wrap;justify-content:flex-end;font-size:12px;font-weight:600;color:var(--muted);margin:-4px 0 10px}
 .legend span{display:inline-flex;align-items:center;gap:6px}.legend svg{color:var(--brandInk)}
+
+/* IPO · add client tabs, upload, bid status, allotment */
+.ctabs{display:flex;gap:4px;border-bottom:1.5px solid var(--line);margin:14px 0 0;overflow-x:auto}
+.ctab{height:42px;padding:0 16px;border-radius:10px 10px 0 0;font-weight:700;font-size:13px;color:var(--muted);background:transparent;border:0;border-bottom:3px solid transparent;margin-bottom:-1.5px;white-space:nowrap;display:inline-flex;align-items:center;gap:6px}
+.ctab:hover{color:var(--ink);background:var(--bg)}
+.ctab.on{color:var(--brandInk);border-bottom-color:var(--brand);background:var(--brandSoft)}
+.edot{width:7px;height:7px;border-radius:50%;background:#C62828;display:inline-block}
+.ctabbody{padding-top:14px;min-height:180px}
+.tb.ltab td{vertical-align:top;padding:10px}
+.tb.ltab .ferr{margin:4px 0 0;white-space:normal}
+.inprefix{display:flex;align-items:stretch;flex:1;min-width:140px}
+.inprefix>span{display:inline-flex;align-items:center;padding:0 10px;border:1.5px solid var(--line);border-right:0;border-radius:12px 0 0 12px;background:var(--bg);font-weight:800;font-size:13px;color:var(--muted);height:44px}
+.inprefix .inp2{border-radius:0 12px 12px 0}
+.inprefix{flex-wrap:wrap}.inprefix .ferr{flex-basis:100%}
+.addb{color:var(--brandInk)}.delb{color:#B42318}
+.tog{display:inline-flex;align-items:center;gap:8px;background:none;border:0;padding:0;font-weight:700;font-size:12px;color:var(--muted);cursor:pointer}
+.tog i{width:34px;height:20px;border-radius:999px;background:#D6D1DE;position:relative;transition:background .15s}
+.tog i::after{content:"";position:absolute;top:2px;left:2px;width:16px;height:16px;border-radius:50%;background:#fff;box-shadow:0 1px 2px rgba(0,0,0,.2);transition:transform .15s}
+.tog.on i{background:#1E8E3E}.tog.on i::after{transform:translateX(14px)}.tog.on{color:#146C2E}
+.tog:focus-visible{outline:2px solid var(--brand);outline-offset:3px;border-radius:6px}
+.filepick{height:44px;display:inline-flex;align-items:center;gap:8px;padding:0 16px;border-radius:12px;border:1.5px dashed var(--brand);color:var(--brandInk);font-weight:700;font-size:13px;cursor:pointer;max-width:320px;background:var(--card)}
+.filepick span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.filepick:focus-within{outline:2px solid var(--brand);outline-offset:2px}
+.okb{border-radius:12px;background:#E7F6EC;color:#14532D;padding:12px 14px;font-size:12.5px;font-weight:600;line-height:1.5}
+.pager{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-top:12px;font-size:12.5px;font-weight:600;color:var(--muted)}
+.tb.bstat{min-width:520px}
+.tb.bstat tr.top td{font-weight:800}
+.tb.bstat tr.sub td:first-child{padding-left:38px;font-weight:600;color:var(--muted)}
+.tb.bstat tr.sub td:first-child a{font-weight:600}
+.tb.bstat tr.sel td{background:var(--brandSoft)}
+.b-wait{background:#FFF4E0;color:#7A3B07}
+.imodal{position:fixed;inset:0;background:rgba(26,21,35,.45);display:flex;align-items:center;justify-content:center;z-index:60;padding:16px}
+.imodal-box{background:var(--card);border-radius:20px;max-width:520px;width:100%;padding:24px;box-shadow:0 20px 50px rgba(0,0,0,.25)}
+.imodal-box h2{font-size:18px;font-weight:800;margin-bottom:10px}
+.imodal-body p{font-size:14px;font-weight:600;line-height:1.55;margin-bottom:8px}
+.linkbox{display:flex;gap:8px;margin-top:10px}.linkbox .inp2{flex:1;font-family:ui-monospace,Menlo,monospace;font-size:13px}
+/* public bidding link page */
+.bidwrap{max-width:720px;margin:0 auto;padding:20px 16px 48px;display:flex;flex-direction:column;gap:16px}
+.bidhead{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.bidfirm{font-size:13px;font-weight:600;color:var(--muted)}
+.bidh1{font-size:20px;font-weight:800}.bidh2{margin-top:18px}
+.bidform h2{font-size:16px;font-weight:800}
+.bidipos{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:10px;margin-top:14px}
+.bidipo{text-align:left;padding:14px;border-radius:14px;border:1.5px solid var(--line);background:var(--card);display:flex;flex-direction:column;gap:4px;font-size:12px;font-weight:600;color:var(--muted)}
+.bidipo b{font-size:14px;color:var(--ink)}
+.bidipo.on{border-color:var(--brand);background:var(--brandSoft)}
+.bidok{text-align:center}.bidok .okmark{margin:0 auto 10px}.bidcode{justify-content:center;margin:16px auto;max-width:420px}.bidcenter{justify-content:center}
+.inprefix{flex-wrap:nowrap;align-items:flex-start}.inprefix>div{flex:1;min-width:0}
+.inprefix .inp2{flex:1;min-width:0;width:auto}
+.inprefix>div .inp2{width:100%;border-radius:0 12px 12px 0}
+.tb.dense th{white-space:normal;vertical-align:bottom}
