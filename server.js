@@ -13,6 +13,7 @@ const db = await import('./lib/db.js');
 const auth = await import('./lib/auth.js');
 const core = await import('./lib/core.js');
 const partners = await import('./lib/partners.js');
+const brokerIpo = await import('./lib/broker-ipo.js');
 const integrations = await import('./lib/integrations.js');
 const { migrate } = await import('./lib/migrate.js');
 const H = await import('./lib/http.js');
@@ -168,6 +169,20 @@ partnerApi.post('/api/partner/offers', async (ctx) => H.reply(201, await partner
 partnerApi.post('/api/partner/offers/:id/end', async (ctx) => partners.brokerEndOffer(brokerOf(ctx), ctx.params.id));
 partnerApi.get('/api/partner/earnings', async (ctx) => partners.brokerEarnings(brokerOf(ctx)));
 partnerApi.get('/api/partner/ipos', async () => core.publicIpoList({}), { auth: 'none' });
+// IPO section: the broker's own clients and the applications they place for them (lib/broker-ipo.js).
+partnerApi.get('/api/partner/ipo/dashboard', async (ctx) => brokerIpo.ipoDashboard(brokerOf(ctx)));
+partnerApi.get('/api/partner/ipo/:id', async (ctx) => brokerIpo.ipoForBroker(brokerOf(ctx), ctx.params.id));
+partnerApi.get('/api/partner/clients', async (ctx) => brokerIpo.listClients(brokerOf(ctx)));
+partnerApi.post('/api/partner/clients', async (ctx) => H.reply(201, await brokerIpo.createClient(brokerOf(ctx), ctx.body)));
+partnerApi.post('/api/partner/clients/import', async (ctx) => brokerIpo.importClients(brokerOf(ctx), ctx.body), { jsonLimit: 2 * 1024 * 1024 });
+partnerApi.get('/api/partner/clients/:id', async (ctx) => brokerIpo.getClient(brokerOf(ctx), ctx.params.id));
+partnerApi.put('/api/partner/clients/:id', async (ctx) => brokerIpo.updateClient(brokerOf(ctx), ctx.params.id, ctx.body));
+partnerApi.delete('/api/partner/clients/:id', async (ctx) => brokerIpo.archiveClient(brokerOf(ctx), ctx.params.id));
+partnerApi.get('/api/partner/bids', async (ctx) => brokerIpo.listBids(brokerOf(ctx), Object.fromEntries(ctx.url.searchParams)));
+partnerApi.post('/api/partner/bids', async (ctx) => H.reply(201, await brokerIpo.placeBids(brokerOf(ctx), ctx.body)), { jsonLimit: 512 * 1024 });
+partnerApi.put('/api/partner/bids/:id', async (ctx) => brokerIpo.modifyBid(brokerOf(ctx), ctx.params.id, ctx.body));
+partnerApi.post('/api/partner/bids/:id/cancel', async (ctx) => brokerIpo.cancelBid(brokerOf(ctx), ctx.params.id));
+partnerApi.get('/api/partner/forms', async (ctx) => brokerIpo.formData(brokerOf(ctx), Object.fromEntries(ctx.url.searchParams)));
 
 // ---------------------------------------------------------------------------------------------
 // Back-office API (mounted at /<CRM_PATH>/api). auth: 'admin' unless stated.
@@ -283,7 +298,7 @@ async function runRoute(ctx, match, kind) {
     if (route.opts.auth !== 'none' && (!ctx.admin || ctx.admin.kind !== 'admin')) throw new H.HttpError(401, 'Please sign in.');
   }
   if (ctx.method !== 'GET' && ctx.method !== 'HEAD') {
-    ctx.body = route.opts.body === 'raw' ? await H.readBody(ctx.req, LOGO_MAX_BYTES) : await H.readJson(ctx.req);
+    ctx.body = route.opts.body === 'raw' ? await H.readBody(ctx.req, LOGO_MAX_BYTES) : await H.readJson(ctx.req, route.opts.jsonLimit);
   }
   const out = await route.handler(ctx);
   H.sendResult(ctx.res, out);

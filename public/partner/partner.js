@@ -2,6 +2,7 @@
    bsid cookie + X-CSRF-Token. Customers' mobiles and PANs arrive masked from the server and are
    never available here in full. No inline handlers (CSP): data-act / data-form only. */
 import { esc, ic, groupIndian, fmtTs, fmtDate, spinner, logoMark, toast, confirmDlg, request, createCache, setHTML, OFFLINE_MSG } from "/js/kit.js";
+import { createIpo, IPO_NAV } from "/partner/ipo.js";
 
 /* ---------------- state + transport ---------------- */
 const S = { me: null, known: false, csrf: null, login: { step: "phone", phone: "", err: "", busy: false, devCode: null },
@@ -46,13 +47,20 @@ const shareText = () => `Track every IPO with IPO Saathi: live GMP, subscription
 const waHref = t => `https://wa.me/?text=${encodeURIComponent(t)}`;
 
 /* ---------------- shell ---------------- */
-const NAV = [["/", "Dashboard", "dash"], ["/customers", "Customers", "users"], ["/leads", "Leads", "bell"], ["/offers", "My offers", "gift"], ["/earnings", "Earnings", "wallet"], ["/profile", "Profile", "user"]];
+const NAV = [["/", "Home", "house"], "IPO", ["/customers", "Customers", "users"], ["/leads", "Leads", "bell"], ["/offers", "My offers", "gift"], ["/earnings", "Earnings", "wallet"], ["/profile", "Profile", "user"]];
 function shell(route, title, sub, body, actions = ""){
   const leads = ok(cache.peek("leads")); const nLeads = leads ? leads.leads.reduce((a, l) => a + l.customers.length, 0) : 0;
   return `<div class="pshell"><nav class="pside" aria-label="Partner portal"><div class="pbrand">${logoMark(34)}<div class="ptxt"><div class="w8" style="font-size:15px">IPO Saathi</div><span class="ptag">PARTNER</span></div></div>
-    ${NAV.map(([r, l, i]) => `<a class="pnav" href="#${r}" ${route === r || (r !== "/" && route.startsWith(r)) ? 'aria-current="page"' : ""}>${ic(i, 20)}<span>${l}</span>${r === "/leads" && nLeads ? `<span class="pcount" aria-label="${nLeads} leads">${nLeads}</span>` : ""}</a>`).join("")}
+    ${NAV.map(n => n === "IPO" ? ipoGroup(route) : `<a class="pnav" href="#${n[0]}" ${route === n[0] || (n[0] !== "/" && route.startsWith(n[0])) ? 'aria-current="page"' : ""}>${ic(n[2], 20)}<span>${n[1]}</span>${n[0] === "/leads" && nLeads ? `<span class="pcount" aria-label="${nLeads} leads">${nLeads}</span>` : ""}</a>`).join("")}
     <div class="pfirm"><b>${esc(S.me.firm)}</b>${esc(S.me.name)} · code <span class="mono">${esc(S.me.code)}</span><br><button class="w7" style="color:var(--down);margin-top:6px" data-act="logout">Sign out</button></div></nav>
     <div class="pmain"><header class="ptop"><div style="flex:1;min-width:200px"><h1 tabindex="-1">${esc(title)}</h1>${sub ? `<p>${sub}</p>` : ""}</div>${actions}</header><main id="main" tabindex="-1" class="pbody">${body}</main></div></div>`;
+}
+
+function ipoGroup(route){
+  const inIpo = route === "/ipo" || route.startsWith("/ipo/"), open = S.navIpo ?? true;
+  const cur = r => r === "/ipo" ? route === "/ipo" || route.startsWith("/ipo/i/") : route === r || route.startsWith(r + "/");
+  return `<button class="pnav pgrp" data-act="navIpo" aria-expanded="${open}" aria-controls="nav-ipo" ${inIpo && !open ? 'aria-current="page"' : ""}>${ic("briefcase", 20)}<span>IPO</span><span class="pchev">${ic("chevDown", 16)}</span></button>
+    <div class="psub" id="nav-ipo" ${open ? "" : "hidden"}>${IPO_NAV.map(([r, l]) => `<a class="pnav psubl" href="#${r}" ${cur(r) ? 'aria-current="page"' : ""}><span>${l}</span></a>`).join("")}</div>`;
 }
 
 /* ---------------- screens ---------------- */
@@ -186,6 +194,7 @@ function screen(r){
   if (r === "/offers") return offersScreen();
   if (r === "/earnings") return earningsScreen();
   if (r === "/profile") return profileScreen();
+  const ip = IPO.screen(r); if (ip) return ip;
   return shell(r, "Not found", "", `<div class="card2"><p class="empty2">This page doesn't exist.</p></div>`);
 }
 function render(soft){
@@ -203,6 +212,7 @@ function render(soft){
 
 /* ---------------- actions ---------------- */
 const ACT = {
+  navIpo(){ S.navIpo = !(S.navIpo ?? true); render(true); },
   retry(){ cache.retryFailed(); render(); },
   changePhone(){ S.login = { step: "phone", phone: S.login.phone, err: "", busy: false }; render(); focusSoon("#lp"); },
   async copy(el){ try { await navigator.clipboard.writeText(el.dataset.v); toast("Copied.", 24); } catch { toast(el.dataset.v, 24); } },
@@ -270,15 +280,19 @@ const FORMS = {
 document.addEventListener("click", e => {
   if (e.target.closest("#skip")){ e.preventDefault(); const m = document.getElementById("main"); if (m) m.focus(); return; }
   const el = e.target.closest("[data-act]");
-  if (el && ACT[el.dataset.act]){ e.preventDefault(); ACT[el.dataset.act](el); }
+  if (el && (ACT[el.dataset.act] || IPO.ACT[el.dataset.act])){ e.preventDefault(); (ACT[el.dataset.act] || IPO.ACT[el.dataset.act])(el); }
 });
 document.addEventListener("submit", e => { const f = e.target.closest("[data-form]"); if (f && FORMS[f.dataset.form]){ e.preventDefault(); FORMS[f.dataset.form](f); } });
 document.addEventListener("input", e => {
   const k = e.target.dataset.input;
   if (k === "q"){ S.q = e.target.value; render(true); }
   if (k === "offer"){ readOffer(); render(true); }
+  if (k && IPO.onInput(e.target)) return;
 });
+document.addEventListener("change", e => { const el = e.target.closest("[data-change]"); if (el) IPO.onChange(el); });
 addEventListener("hashchange", () => render());
+
+const IPO = createIpo({ S, papi, cache, shell, loading, errorBox, tbl, inr, day, pill, errMsg, focusSoon, st, ok, render: soft => render(soft) });
 
 /* ---------------- boot ---------------- */
 async function loadMe(){
