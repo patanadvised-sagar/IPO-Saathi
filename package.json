@@ -10,7 +10,7 @@
   },
   "scripts": {
     "start": "node server.js",
-    "test": "node --test test/",
+    "test": "node --test test/*.test.js",
     "simulate": "node tools/simulate.js",
     "migrate": "node lib/migrate.js",
     "seed": "node tools/seed.js"

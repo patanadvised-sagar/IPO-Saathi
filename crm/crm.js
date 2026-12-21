@@ -6,9 +6,10 @@
 import { esc, ic, groupIndian, fmtTs, fmtDate, fmtTime, spinner, logoLockup, toast, confirmDlg, setHTML, OFFLINE_MSG } from "/js/kit.js";
 import { UI, API, aapi, loadMe, cache, onRender, R, AD, invalidate, ashell, STT, aLoading, aError, st } from "./core.js";
 import { pScreen, PACT, PFORMS, pChange } from "./partners.js";   /* work item 15 (additive) */
+import { iScreen, IACT, IFORMS, iChange } from "./integrations.js";   /* NSE eIPO connection (additive) */
 
 const GENERIC_LOGIN = "Email, password or code is incorrect";
-const AUDIT_ACTIONS = ["login","login_failed","ipo_create","ipo_update","ipo_delete","gmp_update","logo_upload","push","sync"];
+const AUDIT_ACTIONS = ["login","login_failed","ipo_create","ipo_update","ipo_delete","gmp_update","logo_upload","push","sync","integration_update","integration_test","integration_password"];
 const SCHEDULE = "Full sync 09:00 & 16:00 IST · Light sync (GMP & subscription) every 30 min, 09:00–17:30 IST · Mon–Fri";
 
 /* =====================================================================
@@ -76,7 +77,7 @@ const fromRaw = raw => ({ ...raw, open:day(raw.open), close:day(raw.close), allo
   subsOn: !!raw.subs, ...(raw.subs || {}), history: (raw.gmpHistory || []).join(", "), locks: { ...raw.locks }, ...detailsToDraft(raw.details) });
 /* Issue-detail fields (work item 13) live in the draft as d_<key> / d_res_<key> so they never clash with the
    subscription fields (qib, nii, retail). */
-const D_KEYS = ["freshCr","ofsCr","faceValue","marketCapCr","promoterPre","promoterPost","issueType","employeeDiscount","drhpUrl","rhpUrl","refundDate","dematDate"];
+const D_KEYS = ["nseSymbol","freshCr","ofsCr","faceValue","marketCapCr","promoterPre","promoterPost","issueType","employeeDiscount","drhpUrl","rhpUrl","refundDate","dematDate"];
 const RES_KEYS = [["qib","QIB %"],["nii","NII %"],["retail","Retail %"],["employee","Employee %"],["shareholder","Shareholder %"],["marketMaker","Market maker %"]];
 function detailsToDraft(det){
   const d = det || {}, out = {};
@@ -89,7 +90,7 @@ function draftToDetails(f){
   const num = k => f[k] === "" || f[k] == null ? null : Number(f[k]), txt = k => String(f[k] ?? "").trim();
   const det = {};
   ["freshCr","ofsCr","faceValue","marketCapCr","promoterPre","promoterPost","employeeDiscount"].forEach(k => { const v = num("d_" + k); if (v !== null) det[k] = v; });
-  ["issueType","drhpUrl","rhpUrl","refundDate","dematDate"].forEach(k => { const v = txt("d_" + k); if (v) det[k] = v; });
+  ["nseSymbol","issueType","drhpUrl","rhpUrl","refundDate","dematDate"].forEach(k => { const v = txt("d_" + k); if (v) det[k] = v; });
   const res = {}; RES_KEYS.forEach(([k]) => { const v = num("d_res_" + k); if (v !== null) res[k] = v; });
   if (Object.keys(res).length) det.reservation = res;
   const objs = String(f.d_objects || "").split("\n").map(x => x.trim()).filter(Boolean);
@@ -132,6 +133,7 @@ function aEdit(id){
       <div class="arow">${RES_KEYS.map(([k,l]) => fld("d_res_" + k, l, 1, "number", 'step="0.01" min="0" max="100"')).join("")}</div>
       <div style="margin-top:4px"><label class="alabel" for="f-d_objects">Objects of the issue (one per line, up to 8)</label><textarea id="f-d_objects" name="d_objects" class="ainp" ${E.d_objects?'aria-invalid="true" aria-describedby="e-d_objects"':""}>${esc(f.d_objects ?? "")}</textarea>${E.d_objects?`<p class="aerr" id="e-d_objects">${esc(E.d_objects)}</p>`:""}</div>
       <div class="arow" style="margin-top:8px">${fld("d_drhpUrl","DRHP link (https://…)",2,"url")}${fld("d_rhpUrl","RHP link (https://…)",2,"url")}</div>
+      <div class="arow">${fld("d_nseSymbol","NSE symbol (for live NSE data)",1,"text",'maxlength="12" placeholder="e.g. TESTIPO" style="text-transform:uppercase"')}<div style="flex:3"><p class="w5 muted" style="font-size:12px;margin-top:26px">Filled in automatically when the IPO comes from NSE. Set it on an IPO you added by hand so NSE subscription updates it.</p></div></div>
       <div class="arow">${fld("d_refundDate","Refund date (optional)",1,"date")}${fld("d_dematDate","Demat credit date (optional)",1,"date")}<div style="flex:2"><p class="w5 muted" style="font-size:12px;margin-top:26px">If left empty, both show as one working day after allotment.</p></div></div>`)}
     <div class="row" style="gap:12px;margin-top:8px"><button class="abtn" data-testid="admin-save-ipo" ${saving?"disabled":""}>${saving?spinner(true):isNew?"Create IPO":"Save changes"}</button>${isNew?"":`<button type="button" class="adel" data-act="aDelete" data-id="${esc(id)}" data-testid="admin-delete-ipo">${ic("trash",18,"var(--down)")}Delete</button>`}</div></form>`;
   return ashell("/ipos", isNew ? "New IPO" : `Edit · ${f.name||""}`, body);
@@ -154,10 +156,11 @@ function aSync(){
   const pill = s => { const p = SP[s] || SP.error; return `<span style="padding:4px 10px;border-radius:8px;font-weight:700;font-size:11px;background:var(--${p[0]});color:var(--${p[1]})">${p[2]}</span>`; };
   const H = [["Time","flex:2"],["Source","flex:.9"],["Trigger","flex:.9"],["Mode","flex:.7"],["Status","width:90px;text-align:center"],["Fetched","width:64px;text-align:right"],["Added","width:56px;text-align:right"],["Updated","width:64px;text-align:right"],["Locked","width:60px;text-align:right"],["Duration","width:70px;text-align:right"]];
   return ashell("/sync","Data sync",`<div class="acard row" style="gap:20px;padding:20px;margin-bottom:24px;flex-wrap:wrap"><div class="f1" style="display:flex;flex-direction:column;gap:6px;min-width:240px">
-      <div class="row" style="gap:12px"><span class="w8" style="font-size:16px;text-transform:capitalize">Provider: ${esc(sy.provider.name)}</span><span style="padding:4px 10px;border-radius:8px;font-weight:700;font-size:11px;background:var(--${ok?"upSoft":"warnSoft"});color:var(--${ok?"up":"warn"})">${ok?"Connected":"Not configured"}</span></div>
+      <div class="row" style="gap:12px"><span class="w8" style="font-size:16px">Provider: ${esc(sy.provider.name)}</span><span style="padding:4px 10px;border-radius:8px;font-weight:700;font-size:11px;background:var(--${ok?"upSoft":"warnSoft"});color:var(--${ok?"up":"warn"})">${ok?"Connected":"Not configured"}</span></div>
       <span class="w6 muted" style="font-size:13px">${esc(sy.provider.schedule || SCHEDULE)}</span>
+      ${sy.provider.sources && sy.provider.sources.length > 1 ? `<span class="w6 muted" style="font-size:12.5px">${sy.provider.sources.map(x => `${esc(x.name)}: ${x.configured ? "on" : "off"}`).join(" · ")} · <a href="#/integrations" style="color:var(--brandInk)">Integrations</a></span>` : ""}
       <span class="w6 muted" style="font-size:13px">Last sync: ${sy.lastSync?esc(fmtTs(sy.lastSync)):"—"}</span>
-      ${ok?"":`<p class="w5" style="font-size:12.5px;color:var(--warn);margin-top:4px;max-width:560px;line-height:18px">Add APIFY_TOKEN and APIFY_ACTOR_ID to the backend to enable live ingestion. Admin-locked fields are never overwritten by a sync.</p>`}</div>
+      ${ok?"":`<p class="w5" style="font-size:12.5px;color:var(--warn);margin-top:4px;max-width:560px;line-height:18px">No data source is on. Connect NSE under <a href="#/integrations" style="color:var(--brandInk);text-decoration:underline">Integrations</a>, or add APIFY_TOKEN and APIFY_ACTOR_ID to the server. Admin-locked fields are never overwritten by a sync.</p>`}</div>
     <button class="abtn" style="height:46px;padding:0 22px;font-size:14px" data-act="runSync" data-testid="run-sync" ${UI.syncing?"disabled":""}>${UI.syncing?spinner(true):ic("refresh",18,"#fff",2.4)}<span>${UI.syncing?"Running…":"Run now"}</span></button></div>
     <h2 class="asec">Recent sync runs</h2><div class="acard" style="overflow-x:auto"><div style="min-width:820px" role="table" aria-label="Sync runs"><div class="atr" role="row" style="background:var(--bg);min-height:44px;gap:10px;padding-top:12px;padding-bottom:12px">${H.map(([h,s])=>`<span role="columnheader" class="w7 muted" style="font-size:12px;${s}">${h}</span>`).join("")}</div>
     ${sy.logs.map(l=>`<div class="atr" role="row" style="padding-top:12px;padding-bottom:12px;gap:10px"><div role="cell" style="flex:2"><div class="atd">${esc(fmtTs(l.ts))}</div>${l.message?`<div class="w5 muted ell" style="font-size:11.5px;margin-top:2px">${esc(l.message)}</div>`:""}</div><span role="cell" class="atd" style="flex:.9">${esc(l.source)}</span><span role="cell" class="atd" style="flex:.9">${esc(l.trigger)}</span><span role="cell" class="atd" style="flex:.7">${esc(l.mode)}</span><span role="cell" style="width:90px;text-align:center">${pill(l.status)}</span><span role="cell" class="atd tn" style="width:64px;text-align:right">${l.fetched}</span><span role="cell" class="atd tn" style="width:56px;text-align:right;color:var(--up)">${l.added}</span><span role="cell" class="atd tn" style="width:64px;text-align:right;color:var(--blue)">${l.updated}</span><span role="cell" class="atd tn" style="width:60px;text-align:right;color:var(--warn)">${l.skippedLocked}</span><span role="cell" class="atd tn muted" style="width:70px;text-align:right">${(l.ms/1000).toFixed(1)} s</span></div>`).join("")}
@@ -230,6 +233,7 @@ function screen(sub){
   if (sub === "/users") return aUsers();
   if (sub === "/audit") return aAudit();
   { const p = pScreen(sub); if (p) return p; }
+  { const p = iScreen(sub); if (p) return p; }
   return ashell(sub, "Not found", `<p class="aempty" role="status">This page doesn't exist.</p>`);
 }
 const bootLoading = () => `<main id="main" tabindex="-1" class="adm center" style="min-height:100vh;background:var(--bg)" aria-busy="true">${spinner()}<span class="sr">Loading the back office…</span></main>`;
@@ -362,7 +366,7 @@ const ACT = {
     try {
       const raw = await aapi("/sync/run", { method:"POST", body:{} });
       const l = AD.log((raw && (raw.log || raw)) || {});
-      toast(l.status === "ok" ? `Synced · +${l.added} new, ${l.updated} updated` : l.status === "disabled" ? "Sync is disabled — add Apify keys" : `Sync failed${l.message ? `: ${l.message}` : ""}`, 96);   /* admin/sync.tsx copy */
+      toast(l.status === "ok" ? `Synced · +${l.added} new, ${l.updated} updated` : l.status === "disabled" ? "Sync is disabled — connect NSE under Integrations or add Apify keys" : `Sync failed${l.message ? `: ${l.message}` : ""}`, 96);   /* admin/sync.tsx copy */
     } catch (e){ toast(e.status === 409 ? (e.message || "A sync is already running.") : e.offline ? OFFLINE_MSG : (e.message || "Sync failed"), 96); }
     UI.syncing = false;
     invalidate("dash", "ipos", "audit"); cache.clear("ipo:");
@@ -490,7 +494,7 @@ const FORMS = {
   },
 };
 
-Object.assign(ACT, PACT); Object.assign(FORMS, PFORMS);
+Object.assign(ACT, PACT, IACT); Object.assign(FORMS, PFORMS, IFORMS);
 
 /* =====================================================================
    Event wiring (no inline handlers — CSP)
@@ -508,6 +512,7 @@ document.addEventListener("input", e => {
 });
 document.addEventListener("change", async e => {
   const k = e.target.dataset.input; if (!k) return;
+  if (iChange(e)) return;
   if (await pChange(e)) return;
   if (k === "auditAct"){ UI.auditAct = e.target.value; render(); focusSoon("#aa"); }
   if (k === "subsOn"){ UI.editDraft = draftFromForm(); render(); focusSoon("[data-input=subsOn]"); }

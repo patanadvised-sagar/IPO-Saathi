@@ -75,7 +75,7 @@ export const AD = {
   log: l => ({ ts: l.ts || l.at, source: l.source || "", trigger: l.trigger || "", mode: l.mode || "", status: l.status || "error",
     fetched: num(l.fetched), added: num(l.added), updated: num(l.updated), skippedLocked: num(l.skippedLocked), ms: num(l.durationMs ?? l.ms), message: l.message || "" }),
   sync(d){ d = d || {}; const p = d.provider || {};
-    return { provider: { name: p.name || "Apify", configured: !!p.configured, schedule: typeof p.schedule === "string" ? p.schedule : null },
+    return { provider: { name: p.name || "Apify", configured: !!p.configured, schedule: typeof p.schedule === "string" ? p.schedule : null, sources: Array.isArray(p.sources) ? p.sources : [] },
       lastSync: d.lastSync && typeof d.lastSync === "object" ? d.lastSync.at : d.lastSync || null, logs: list(d.logs).map(AD.log) }; },
   /* GET /push: an array of messages, or {messages, delivery:{enabled, subscribed, watchers?:{ipoId:n}}} (P6) */
   push(d){
@@ -107,7 +107,7 @@ export const R = {
 export function invalidate(...keys){ for (const k of keys) cache.clear(k); }
 
 /* ---------------- shell (copied) ---------------- */
-const AN = [["","Dashboard","dash"],["/ipos","IPOs","layers"],["/gmp","GMP update","trend"],["/sync","Data sync","refresh"],["/push","Push","bell"],["/users","Users","users"],["/audit","Audit log","fileClock"]];
+const AN = [["","Dashboard","dash"],["/ipos","IPOs","layers"],["/gmp","GMP update","trend"],["/sync","Data sync","refresh"],["/integrations","Integrations","link"],["/push","Push","bell"],["/users","Users","users"],["/audit","Audit log","fileClock"]];
 /* Extra nav groups registered by add-on modules (work item 15: partners & offers). */
 let extraNav = () => "";
 export const setExtraNav = fn => { extraNav = fn; };
