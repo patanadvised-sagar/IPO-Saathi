@@ -16,6 +16,7 @@ const partners = await import('./lib/partners.js');
 const brokerIpo = await import('./lib/broker-ipo.js');
 const integrations = await import('./lib/integrations.js');
 const ibbs = await import('./lib/bse-ibbs.js');
+const bse = await import('./lib/bse-integration.js');
 const { migrate } = await import('./lib/migrate.js');
 const H = await import('./lib/http.js');
 const { isUuid, LOGO_FILE_RE, LOGO_MAX_BYTES } = await import('./lib/validate.js');
@@ -239,6 +240,14 @@ crm.get('/integrations/nse', async () => integrations.getNse(env));
 crm.put('/integrations/nse', async (ctx) => integrations.saveNse(ctx.body, actorOf(ctx), env));
 crm.post('/integrations/nse/test', async (ctx) => integrations.testNse(actorOf(ctx), env));
 crm.post('/integrations/nse/password', async (ctx) => integrations.changeNsePassword(ctx.body, actorOf(ctx), env));
+crm.get('/integrations/bse', async () => bse.getBse(env));
+crm.put('/integrations/bse', async (ctx) => bse.saveBse(ctx.body, actorOf(ctx), env));
+crm.post('/integrations/bse/test', async (ctx) => bse.testBse(ctx.body, actorOf(ctx), env));
+crm.post('/integrations/bse/allotment', async (ctx) => bse.fetchAllotmentNow(ctx.body, actorOf(ctx), env));
+crm.post('/integrations/bse/allotment-file', async (ctx) => {
+  const f = await bse.allotmentFile(ctx.body?.symbol, ctx.body?.issueType, actorOf(ctx), env);
+  return { name: f.name, base64: f.buffer.toString('base64') };
+});
 crm.get('/ibbs', async () => ibbs.ibbsStatus(env));
 crm.post('/ibbs/check', async (ctx) => {
   const r = await ibbs.checkConnectivity(env);
@@ -454,6 +463,7 @@ async function tick() {
       await core.scheduledSync(mode, env);
     }
     await core.sendDuePush(env);
+    await bse.scheduledBseAllotment(env).catch((err) => { if (!db.isUnavailable(err)) log.warn('BSE allotment fetch failed', { err: err && err.message }); });
     await partners.confirmDueRewards().catch((err) => { if (!db.isUnavailable(err) && !/relation .* does not exist/.test(String(err && err.message))) log.warn('confirm rewards failed', { err: err && err.message }); });
   } catch (err) {
     if (!db.isUnavailable(err)) log.error('scheduler tick failed', { err });

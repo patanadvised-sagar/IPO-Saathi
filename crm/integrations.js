@@ -25,6 +25,9 @@ function field(name, label, value, { type = "text", help = "", extra = "", flex 
 const check = (name, label, on, help = "") => `<label class="row" style="gap:10px;margin:10px 0;cursor:pointer;align-items:flex-start"><input type="checkbox" name="${name}" class="acheck" ${on ? "checked" : ""} data-input="iToggle"><span><span class="w7" style="font-size:13.5px">${label}</span>${help ? `<span class="w5 muted" style="display:block;font-size:12px;margin-top:2px">${help}</span>` : ""}</span></label>`;
 const pill = (ok, yes, no) => `<span class="apill" style="text-transform:none;padding:4px 10px;background:var(${ok ? "--upSoft" : "--warnSoft"});color:var(${ok ? "--up" : "--warn"})">${ok ? yes : no}</span>`;
 
+
+const tabs = (cur) => `<nav class="afilter" aria-label="Exchanges" style="margin-bottom:16px">${[["/integrations", "NSE eIPO"], ["/integrations/bse", "BSE iBBS"]].map(([h, l]) => `<a href="#${h}" class="achip" style="text-decoration:none;${h === cur ? "background:var(--brand);color:#fff" : ""}" ${h === cur ? 'aria-current="page"' : ""}>${l}</a>`).join("")}</nav>`;
+
 function nseScreen(){
   const e = load(), s = st(e);
   if (s !== "ok") return ashell("/integrations", "Integrations", s === "loading" ? aLoading("form") : aError("integration settings"));
@@ -84,10 +87,11 @@ function nseScreen(){
     ${pe._form ? `<p role="alert" class="aerr">${esc(pe._form)}</p>` : ""}
     <button class="pbtn2" style="margin-top:12px" ${I.pwBusy || !v.passwordSet ? "disabled" : ""}>${I.pwBusy ? spinner() : "Change password at NSE"}</button></form>`;
 
-  return ashell("/integrations", "Integrations", statusCard + form + pwCard);
+  return ashell("/integrations", "Integrations", tabs("/integrations") + statusCard + form + pwCard);
 }
 
 export function iScreen(sub){
+  if (sub === "/integrations/bse") return bseScreen();
   if (sub !== "/integrations") return null;
   return nseScreen();
 }
@@ -150,3 +154,127 @@ export function iChange(e){
   if (name === "querySameLogin" || name === "environment"){ rerender(); focusSoon(`[name=${name}]`); }
   return true;
 }
+
+/* ---------------------------------------------------------------- BSE iBBS ------------------------------------------- */
+const B = { err: {}, busy: false, testing: false, allot: false, file: false, fileErr: {}, draft: null };
+const loadB = () => cache.need("i:bse", () => aapi("/integrations/bse"));
+const B_CHECKS = ["enabled", "fetchAllotment", "clearPassword"];
+const B_TEXTS = ["environment", "baseUrl", "apiVersion", "member", "loginId", "ibbsId", "password", "testSymbol"];
+function readB(f){
+  const d = {};
+  B_CHECKS.forEach(k => { if (f.elements[k]) d[k] = f.elements[k].checked; });
+  B_TEXTS.forEach(k => { if (f.elements[k]) d[k] = f.elements[k].value; });
+  return d;
+}
+const bfield = (name, label, value, o = {}) => { const keep = I.err; I.err = B.err; const h = field(name, label, value, o); I.err = keep; return h; };
+const stepsList = (t) => `<ul style="margin:6px 0 0;padding:0;list-style:none">${t.steps.map(x => `<li class="row w5" style="gap:8px;font-size:12.5px;margin:4px 0;align-items:flex-start">${x.ok === false ? ic("x", 15, "var(--down)", 2.6) : x.ok ? ic("check", 15, "var(--up)", 2.6) : ic("clock", 15, "var(--muted)")}<span><b class="w7">${esc(x.label)}</b> · ${esc(x.detail)}</span></li>`).join("")}</ul>`;
+
+function bseScreen(){
+  const e = loadB(), s = st(e);
+  if (s !== "ok") return ashell("/integrations", "Integrations", tabs("/integrations/bse") + (s === "loading" ? aLoading("form") : aError("BSE settings")));
+  const v = e.d, c = { ...v.config, ...(B.draft || {}) };
+  const errCount = Object.keys(B.err).filter(k => k !== "_form").length;
+  const banner = errCount ? `Fix ${errCount} field${errCount > 1 ? "s" : ""} below before saving.` : B.err._form || "";
+  const la = v.lastAllotment;
+
+  const statusCard = `<section class="acard" style="padding:20px;margin-bottom:16px" aria-labelledby="b-st"><div class="row" style="justify-content:space-between;gap:12px;flex-wrap:wrap"><div><h2 id="b-st" class="w8" style="font-size:15px">BSE iBBS</h2>
+      <p class="w5 muted" style="font-size:12.5px;margin-top:4px;line-height:18px">BSE's member API through your trading member. Today it fetches IPO allotment for your partners' applications and the allotment file. Placing bids on BSE comes once BSE's full API document arrives.</p></div>
+      <div class="row" style="gap:8px;flex-wrap:wrap">${pill(v.active, "On", v.config.enabled ? "On, but incomplete" : "Off")}${pill(v.ready, "Credentials saved", "Missing: " + esc(v.missing.join(", ")))}</div></div>
+    ${v.encryption !== "ok" && v.encryption !== "test-key" ? `<p role="alert" class="w6" style="font-size:12.5px;color:var(--down);margin-top:10px">PAN_ENC_KEY is ${esc(v.encryption)} on the server, so passwords cannot be saved.</p>` : ""}
+    <div class="row" style="gap:12px;margin-top:14px;flex-wrap:wrap"><button class="abtn" style="height:42px;font-size:13.5px" data-act="bTest" data-testid="bse-test" ${B.testing || !v.ready ? "disabled" : ""}>${B.testing ? spinner(true) : ic("refresh", 16, "#fff", 2.4)}<span>${B.testing ? "Testing…" : "Test connection"}</span></button>
+      <button class="pbtn2" style="height:42px" data-act="bAllot" data-testid="bse-allot" ${B.allot || !v.ready ? "disabled" : ""}>${B.allot ? spinner() : "Fetch allotment now"}</button></div>
+    ${v.lastTest ? `<div style="margin-top:14px" role="status"><p class="w7" style="font-size:13px">Last test ${esc(fmtTs(v.lastTest.at))}: ${v.lastTest.ok ? `<span style="color:var(--up)">passed</span>` : `<span style="color:var(--down)">failed</span>`}</p>${stepsList(v.lastTest)}</div>` : ""}
+    ${la ? `<div style="margin-top:14px"><p class="w7" style="font-size:13px">Last allotment fetch ${esc(fmtTs(la.at))} (${la.trigger === "manual" ? "by hand" : "scheduled"})</p><ul style="margin:6px 0 0;padding:0;list-style:none">${la.results.map(r => `<li class="w5" style="font-size:12.5px;margin:4px 0">${r.error ? ic("x", 14, "var(--down)", 2.6) : ic("check", 14, "var(--up)", 2.6)} <b class="w7">${esc(r.ipo)}</b>${r.symbol ? ` (${esc(r.symbol)})` : ""} · ${r.error ? esc(r.error) : r.skipped ? esc("Skipped: " + r.skipped) : `${r.rows} BSE rows, ${r.updated} application${r.updated === 1 ? "" : "s"} updated`}</li>`).join("")}</ul></div>` : ""}
+  </section>`;
+
+  const envOpt = (k, l) => `<option value="${k}" ${c.environment === k ? "selected" : ""}>${l}</option>`;
+  const form = `<form data-form="bSave" novalidate>
+    ${banner ? `<div role="alert" class="w6" style="font-size:13px;color:var(--down);background:var(--downSoft);padding:12px;border-radius:10px;margin-bottom:16px">${esc(banner)}</div>` : ""}
+    <section class="acard" style="padding:20px;margin-bottom:16px"><h2 class="w8" style="font-size:15px">API login</h2>
+      <p class="w5 muted" style="font-size:12px;margin-top:4px;line-height:18px">From BSE / JM Financial: the API address, member code, API login id, password and BBS ID. BSE must have whitelisted this server's IP.</p>
+      ${check("enabled", "Use BSE", c.enabled, "When on, allotment is fetched every hour (10:00 to 21:00) for IPOs whose allotment date has come.")}
+      <div class="arow"><div style="flex:1;min-width:200px"><label class="alabel" for="i-benv">Environment</label><select id="i-benv" name="environment" class="ainp">${envOpt("production", "Production (live)")}${envOpt("uat", "UAT (test)")}</select></div>
+        ${bfield("baseUrl", "API base URL", c.baseUrl, { type: "url", help: "Without the version, exactly as BSE gave it", flex: 2, extra: 'spellcheck="false"' })}
+        ${bfield("apiVersion", "API version", c.apiVersion, { help: "Usually v1", extra: 'maxlength="20" spellcheck="false"' })}</div>
+      <div class="arow">${bfield("member", "Member code", c.member, { extra: 'maxlength="10" autocomplete="off" spellcheck="false"' })}${bfield("loginId", "API login id", c.loginId, { extra: 'maxlength="30" autocomplete="off" spellcheck="false"' })}${bfield("ibbsId", "BBS ID", c.ibbsId, { extra: 'maxlength="20" autocomplete="off" spellcheck="false"' })}</div>
+      <div class="arow">${bfield("password", "API password", c.password || "", { type: "password", help: v.passwordSet ? "A password is saved. Leave empty to keep it." : "Not saved yet.", extra: 'autocomplete="new-password" maxlength="64"' })}
+        ${bfield("testSymbol", "Test symbol (optional)", c.testSymbol, { help: "An issue symbol; the connection test also reads its allotment", extra: 'maxlength="12" style="text-transform:uppercase"' })}<div style="flex:1;min-width:200px"></div></div>
+      ${v.passwordSet ? check("clearPassword", "Remove the saved password", c.clearPassword) : ""}
+      ${check("fetchAllotment", "Update partners' applications from BSE allotment", c.fetchAllotment !== false, "Matched by application number, then by demat account. Sets Allotted / Not allotted and the allotted quantity. Uses each IPO's BSE symbol, or its NSE symbol.")}
+    </section>
+    <div class="row" style="gap:12px;margin-bottom:24px"><button class="abtn" data-testid="bse-save" ${B.busy ? "disabled" : ""}>${B.busy ? spinner(true) : "Save settings"}</button>${v.updatedAt ? `<span class="w5 muted" style="font-size:12px">Last saved ${esc(fmtTs(v.updatedAt))}${v.updatedBy ? ` by ${esc(v.updatedBy)}` : ""}</span>` : ""}</div>
+  </form>`;
+
+  const fe = B.fileErr;
+  const fileCard = `<form class="acard" style="padding:20px;margin-bottom:16px" data-form="bFile" novalidate><h2 class="w8" style="font-size:15px">Download allotment file</h2>
+    <p class="w5 muted" style="font-size:12px;margin-top:4px;line-height:18px">BSE's allotment file (.zip) for one IPO or debt issue, for your member code.</p>
+    <div class="arow"><div style="flex:1;min-width:180px"><label class="alabel" for="b-fs">Issue symbol</label><input id="b-fs" name="symbol" class="ainp" maxlength="12" style="text-transform:uppercase" ${fe.symbol ? 'aria-invalid="true" aria-describedby="be-fs"' : ""}>${fe.symbol ? `<p class="aerr" id="be-fs">${esc(fe.symbol)}</p>` : ""}</div>
+      <div style="flex:1;min-width:180px"><label class="alabel" for="b-ft">Issue type</label><input id="b-ft" name="issueType" class="ainp" maxlength="15" placeholder="As in BSE Annexure-I" ${fe.issueType ? 'aria-invalid="true" aria-describedby="be-ft"' : ""}>${fe.issueType ? `<p class="aerr" id="be-ft">${esc(fe.issueType)}</p>` : ""}</div></div>
+    ${fe._form ? `<p role="alert" class="aerr">${esc(fe._form)}</p>` : ""}
+    <button class="pbtn2" style="margin-top:12px" ${B.file || !v.ready ? "disabled" : ""}>${B.file ? spinner() : "Download .zip"}</button></form>`;
+
+  return ashell("/integrations", "Integrations", tabs("/integrations/bse") + statusCard + form + fileCard);
+}
+
+Object.assign(IACT, {
+  async bTest(){
+    if (B.testing) return;
+    B.testing = true; rerender();
+    try {
+      const r = await aapi("/integrations/bse/test", { method: "POST", body: {} });
+      toast(r && r.ok ? "BSE connection works." : "BSE connection test failed. See the steps below.", 96);
+    } catch (e){ toast(errMsg(e), 96); }
+    B.testing = false; cache.refresh("i:bse"); invalidate("audit"); rerender(); focusSoon("[data-act=bTest]");
+  },
+  async bAllot(){
+    if (B.allot) return;
+    B.allot = true; rerender();
+    try {
+      const r = await aapi("/integrations/bse/allotment", { method: "POST", body: {} });
+      const n = (r.results || []).reduce((a, x) => a + (x.updated || 0), 0);
+      toast(`Allotment fetched: ${n} application${n === 1 ? "" : "s"} updated.`, 96);
+    } catch (e){ toast(errMsg(e), 96); }
+    B.allot = false; cache.refresh("i:bse"); invalidate("audit"); rerender(); focusSoon("[data-act=bAllot]");
+  },
+});
+
+Object.assign(IFORMS, {
+  async bSave(f){
+    if (B.busy) return;
+    const body = readB(f);
+    B.draft = body; B.busy = true; B.err = {}; rerender();
+    try {
+      const v = await aapi("/integrations/bse", { method: "PUT", body });
+      cache.set("i:bse", v);
+      B.draft = null; B.busy = false; invalidate("audit"); rerender();
+      toast("BSE settings saved.", 96);
+    } catch (e){
+      B.busy = false;
+      B.err = e && e.fields ? Object.fromEntries(Object.entries(e.fields).map(([k, m]) => [k, String(m)])) : { _form: errMsg(e) };
+      if (B.draft) B.draft.password = "";
+      rerender(); focusSoon("[aria-invalid=true]"); toast(errMsg(e), 96);
+    }
+  },
+  async bFile(f){
+    if (B.file) return;
+    const symbol = f.elements.symbol.value.trim().toUpperCase(), issueType = f.elements.issueType.value.trim();
+    B.fileErr = {};
+    if (!symbol) B.fileErr.symbol = "Enter the issue symbol.";
+    if (!issueType) B.fileErr.issueType = "Enter the issue type.";
+    if (Object.keys(B.fileErr).length){ rerender(); focusSoon("[aria-invalid=true]"); return; }
+    B.file = true; rerender();
+    try {
+      const r = await aapi("/integrations/bse/allotment-file", { method: "POST", body: { symbol, issueType } });
+      const bin = atob(r.base64), bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      const url = URL.createObjectURL(new Blob([bytes], { type: "application/zip" }));
+      const a = document.createElement("a"); a.href = url; a.download = r.name; document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 5000);
+      toast("Allotment file downloaded.", 96);
+    } catch (e){
+      B.fileErr = e && e.fields ? Object.fromEntries(Object.entries(e.fields).map(([k, m]) => [k, String(m)])) : { _form: errMsg(e) };
+      toast(errMsg(e), 96);
+    }
+    B.file = false; invalidate("audit"); rerender();
+  },
+});

@@ -9,7 +9,7 @@ import { pScreen, PACT, PFORMS, pChange } from "./partners.js";   /* work item 1
 import { iScreen, IACT, IFORMS, iChange } from "./integrations.js";   /* NSE eIPO connection (additive) */
 
 const GENERIC_LOGIN = "Email, password or code is incorrect";
-const AUDIT_ACTIONS = ["login","login_failed","ipo_create","ipo_update","ipo_delete","gmp_update","logo_upload","push","sync","integration_update","integration_test","integration_password"];
+const AUDIT_ACTIONS = ["login","login_failed","ipo_create","ipo_update","ipo_delete","gmp_update","logo_upload","push","sync","integration_update","integration_test","integration_password","integration_allotment"];
 const SCHEDULE = "Full sync 09:00 & 16:00 IST · Light sync (GMP & subscription) every 30 min, 09:00–17:30 IST · Mon–Fri";
 
 /* =====================================================================
@@ -77,7 +77,7 @@ const fromRaw = raw => ({ ...raw, open:day(raw.open), close:day(raw.close), allo
   subsOn: !!raw.subs, ...(raw.subs || {}), history: (raw.gmpHistory || []).join(", "), locks: { ...raw.locks }, ...detailsToDraft(raw.details) });
 /* Issue-detail fields (work item 13) live in the draft as d_<key> / d_res_<key> so they never clash with the
    subscription fields (qib, nii, retail). */
-const D_KEYS = ["nseSymbol","freshCr","ofsCr","faceValue","marketCapCr","promoterPre","promoterPost","issueType","employeeDiscount","drhpUrl","rhpUrl","refundDate","dematDate"];
+const D_KEYS = ["nseSymbol","bseSymbol","freshCr","ofsCr","faceValue","marketCapCr","promoterPre","promoterPost","issueType","employeeDiscount","drhpUrl","rhpUrl","refundDate","dematDate"];
 const RES_KEYS = [["qib","QIB %"],["nii","NII %"],["retail","Retail %"],["employee","Employee %"],["shareholder","Shareholder %"],["marketMaker","Market maker %"]];
 function detailsToDraft(det){
   const d = det || {}, out = {};
@@ -90,7 +90,7 @@ function draftToDetails(f){
   const num = k => f[k] === "" || f[k] == null ? null : Number(f[k]), txt = k => String(f[k] ?? "").trim();
   const det = {};
   ["freshCr","ofsCr","faceValue","marketCapCr","promoterPre","promoterPost","employeeDiscount"].forEach(k => { const v = num("d_" + k); if (v !== null) det[k] = v; });
-  ["nseSymbol","issueType","drhpUrl","rhpUrl","refundDate","dematDate"].forEach(k => { const v = txt("d_" + k); if (v) det[k] = v; });
+  ["nseSymbol","bseSymbol","issueType","drhpUrl","rhpUrl","refundDate","dematDate"].forEach(k => { const v = txt("d_" + k); if (v) det[k] = v; });
   const res = {}; RES_KEYS.forEach(([k]) => { const v = num("d_res_" + k); if (v !== null) res[k] = v; });
   if (Object.keys(res).length) det.reservation = res;
   const objs = String(f.d_objects || "").split("\n").map(x => x.trim()).filter(Boolean);
@@ -133,7 +133,7 @@ function aEdit(id){
       <div class="arow">${RES_KEYS.map(([k,l]) => fld("d_res_" + k, l, 1, "number", 'step="0.01" min="0" max="100"')).join("")}</div>
       <div style="margin-top:4px"><label class="alabel" for="f-d_objects">Objects of the issue (one per line, up to 8)</label><textarea id="f-d_objects" name="d_objects" class="ainp" ${E.d_objects?'aria-invalid="true" aria-describedby="e-d_objects"':""}>${esc(f.d_objects ?? "")}</textarea>${E.d_objects?`<p class="aerr" id="e-d_objects">${esc(E.d_objects)}</p>`:""}</div>
       <div class="arow" style="margin-top:8px">${fld("d_drhpUrl","DRHP link (https://…)",2,"url")}${fld("d_rhpUrl","RHP link (https://…)",2,"url")}</div>
-      <div class="arow">${fld("d_nseSymbol","NSE symbol (for live NSE data)",1,"text",'maxlength="12" placeholder="e.g. TESTIPO" style="text-transform:uppercase"')}<div style="flex:3"><p class="w5 muted" style="font-size:12px;margin-top:26px">Filled in automatically when the IPO comes from NSE. Set it on an IPO you added by hand so NSE subscription updates it.</p></div></div>
+      <div class="arow">${fld("d_nseSymbol","NSE symbol (for live NSE data)",1,"text",'maxlength="12" placeholder="e.g. TESTIPO" style="text-transform:uppercase"')}${fld("d_bseSymbol","BSE symbol (for BSE allotment)",1,"text",'maxlength="12" placeholder="Same as NSE if empty" style="text-transform:uppercase"')}<div style="flex:2"><p class="w5 muted" style="font-size:12px;margin-top:26px">NSE symbol is filled in automatically when the IPO comes from NSE. BSE allotment uses the BSE symbol, or the NSE symbol when it is empty.</p></div></div>
       <div class="arow">${fld("d_refundDate","Refund date (optional)",1,"date")}${fld("d_dematDate","Demat credit date (optional)",1,"date")}<div style="flex:2"><p class="w5 muted" style="font-size:12px;margin-top:26px">If left empty, both show as one working day after allotment.</p></div></div>`)}
     <div class="row" style="gap:12px;margin-top:8px"><button class="abtn" data-testid="admin-save-ipo" ${saving?"disabled":""}>${saving?spinner(true):isNew?"Create IPO":"Save changes"}</button>${isNew?"":`<button type="button" class="adel" data-act="aDelete" data-id="${esc(id)}" data-testid="admin-delete-ipo">${ic("trash",18,"var(--down)")}Delete</button>`}</div></form>`;
   return ashell("/ipos", isNew ? "New IPO" : `Edit · ${f.name||""}`, body);
