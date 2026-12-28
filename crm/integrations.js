@@ -4,13 +4,13 @@
 import { esc, ic, fmtTs, spinner, toast, OFFLINE_MSG } from "/js/kit.js";
 import { aapi, cache, ashell, aLoading, aError, st, rerender, invalidate } from "./core.js";
 
-const I = { err: {}, busy: false, testing: false, pwBusy: false, pwErr: {}, draft: null };
+const I = { err: {}, busy: false, testing: false, bidTesting: false, pwBusy: false, pwErr: {}, draft: null };
 const errMsg = e => e && e.offline ? OFFLINE_MSG : (e && e.message) || "Something went wrong. Try again.";
 const focusSoon = sel => setTimeout(() => { const el = document.querySelector(sel); if (el) el.focus(); }, 0);
 const load = () => cache.need("i:nse", () => aapi("/integrations/nse"));
 
-const CHECKS = ["enabled", "querySameLogin", "importIpos", "updateSubs", "includeSme", "excludeAnchor", "clearPassword", "clearQueryPassword"];
-const TEXTS = ["environment", "baseUrl", "queryBaseUrl", "member", "loginId", "queryMember", "queryLoginId", "issueSizeUnit", "userAgent", "password", "queryPassword"];
+const CHECKS = ["enabled", "querySameLogin", "importIpos", "updateSubs", "includeSme", "excludeAnchor", "sendBids", "clearPassword", "clearQueryPassword", "clearUatPassword"];
+const TEXTS = ["environment", "baseUrl", "queryBaseUrl", "member", "loginId", "queryMember", "queryLoginId", "issueSizeUnit", "userAgent", "password", "queryPassword", "uatMember", "uatLoginId", "uatPassword"];
 function readForm(f){
   const d = {};
   CHECKS.forEach(k => { if (f.elements[k]) d[k] = f.elements[k].checked; });
@@ -79,6 +79,17 @@ function nseScreen(){
       ${c.querySameLogin === false ? `<div class="arow">${field("queryMember", "Member code", c.queryMember, { extra: 'maxlength="10" autocomplete="off"' })}${field("queryLoginId", "Login id", c.queryLoginId, { extra: 'maxlength="30" autocomplete="off"' })}${field("queryPassword", "Password", c.queryPassword || "", { type: "password", help: qpwHelp, extra: 'autocomplete="new-password" maxlength="64"' })}</div>${v.queryPasswordSet ? check("clearQueryPassword", "Remove the saved Query Server password", c.clearQueryPassword) : ""}` : ""}
       <div class="arow">${field("queryBaseUrl", "Query Server base URL (optional)", c.queryBaseUrl, { type: "url", help: `Leave empty to use ${esc(v.queryBaseUrl)}`, flex: 2 })}</div>
     </section>
+    <section class="acard" style="padding:20px;margin-bottom:16px"><div class="row" style="justify-content:space-between;gap:12px;flex-wrap:wrap"><h2 class="w8" style="font-size:15px">Bidding through NSE</h2>${pill(v.biddingActive, "Sending applications", "Not sending")}</div>
+      <p class="w5 muted" style="font-size:12px;margin-top:4px;line-height:18px">Partners' UPI applications that are routed to NSE are placed, changed and cancelled there, and NSE's reply shows on each application. Applications saved before this was switched on are never sent.</p>
+      ${check("sendBids", "Send partner applications to NSE", c.sendBids, "These are real bids with real UPI mandates. Switch on only after NSE has confirmed bidding for this login and the test bid has passed.")}
+      ${I.err.sendBids ? `<p class="aerr" role="alert">${esc(I.err.sendBids)}</p>` : ""}
+      <p class="w7" style="font-size:13.5px;margin-top:14px">NSE test system (UAT) login</p>
+      <p class="w5 muted" style="font-size:12px;margin-top:2px;line-height:18px">Used only by the test bid. NSE issues it separately from the live login.</p>
+      <div class="arow">${field("uatMember", "UAT member code", c.uatMember, { extra: 'maxlength="10" autocomplete="off" spellcheck="false"' })}${field("uatLoginId", "UAT login id", c.uatLoginId, { extra: 'maxlength="30" autocomplete="off" spellcheck="false"' })}${field("uatPassword", "UAT password", c.uatPassword || "", { type: "password", help: v.uatPasswordSet ? "A password is saved. Leave empty to keep it." : "Not saved yet.", extra: 'autocomplete="new-password" maxlength="64"' })}</div>
+      ${v.uatPasswordSet ? check("clearUatPassword", "Remove the saved UAT password", c.clearUatPassword) : ""}
+      <button type="button" class="pbtn2" style="margin-top:12px" data-act="iBidTest" data-testid="nse-bid-test" ${I.bidTesting || !v.uatReady ? "disabled" : ""}>${I.bidTesting ? spinner() : "Run a test bid on UAT"}</button>
+      ${v.lastBidTest ? `<div style="margin-top:12px" role="status"><p class="w7" style="font-size:13px">Last test bid ${esc(fmtTs(v.lastBidTest.at))}: ${v.lastBidTest.ok ? `<span style="color:var(--up)">passed</span>` : `<span style="color:var(--down)">failed</span>`}</p>${stepsList(v.lastBidTest)}</div>` : ""}
+    </section>
     <section class="acard" style="padding:20px;margin-bottom:16px"><h2 class="w8" style="font-size:15px">What to sync</h2>
       ${check("importIpos", "Add and update IPOs from the NSE IPO master", c.importIpos !== false, "Name, price band, lot, issue size, open and close dates. Allotment (T+1) and listing (T+3) dates are worked out from the close date and NSE holidays. Locked fields are never overwritten.")}
       ${check("updateSubs", "Update live subscription from NSE", c.updateSubs !== false, "Every 30 minutes during market hours, for IPOs that are open.")}
@@ -120,6 +131,16 @@ export const IACT = {
   },
 };
 
+IACT.iBidTest = async () => {
+  if (I.bidTesting) return;
+  I.bidTesting = true; rerender();
+  try {
+    const r = await aapi("/integrations/nse/test-bid", { method: "POST", body: {} });
+    toast(r && r.ok ? "The UAT test bid worked." : "The UAT test bid failed. See the steps.", 96);
+  } catch (e){ toast(errMsg(e), 96); }
+  I.bidTesting = false; cache.refresh("i:nse"); invalidate("audit"); rerender(); focusSoon("[data-act=iBidTest]");
+};
+
 export const IFORMS = {
   async iNse(f){
     if (I.busy) return;
@@ -133,7 +154,7 @@ export const IFORMS = {
     } catch (e){
       I.busy = false;
       I.err = e && e.fields ? Object.fromEntries(Object.entries(e.fields).map(([k, m]) => [k, String(m)])) : { _form: errMsg(e) };
-      if (I.draft){ I.draft.password = ""; I.draft.queryPassword = ""; }
+      if (I.draft){ I.draft.password = ""; I.draft.queryPassword = ""; I.draft.uatPassword = ""; }
       rerender(); focusSoon("[aria-invalid=true]"); toast(errMsg(e), 96);
     }
   },

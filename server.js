@@ -15,6 +15,7 @@ const core = await import('./lib/core.js');
 const partners = await import('./lib/partners.js');
 const brokerIpo = await import('./lib/broker-ipo.js');
 const integrations = await import('./lib/integrations.js');
+const nseBids = await import('./lib/nse-bids.js');
 const ibbs = await import('./lib/bse-ibbs.js');
 const bse = await import('./lib/bse-integration.js');
 const routing = await import('./lib/bid-routing.js');
@@ -240,6 +241,7 @@ crm.post('/sync/run', async (ctx) => core.runSync({ trigger: 'manual', mode: 'fu
 crm.get('/integrations/nse', async () => integrations.getNse(env));
 crm.put('/integrations/nse', async (ctx) => integrations.saveNse(ctx.body, actorOf(ctx), env));
 crm.post('/integrations/nse/test', async (ctx) => integrations.testNse(actorOf(ctx), env));
+crm.post('/integrations/nse/test-bid', async (ctx) => integrations.testNseBid(actorOf(ctx), env));
 crm.post('/integrations/nse/password', async (ctx) => integrations.changeNsePassword(ctx.body, actorOf(ctx), env));
 crm.get('/integrations/routing', async () => routing.getRouting());
 crm.put('/integrations/routing', async (ctx) => routing.setRouting(ctx.body, actorOf(ctx)));
@@ -470,6 +472,7 @@ async function tick() {
     }
     await core.sendDuePush(env);
     await bse.bseTick(env).catch((err) => { if (!db.isUnavailable(err)) log.warn('BSE job failed', { err: err && err.message }); });
+    await nseBids.nseBidTick(env).catch((err) => { if (!db.isUnavailable(err)) log.warn('NSE bidding failed', { err: err && err.message }); });
     await partners.confirmDueRewards().catch((err) => { if (!db.isUnavailable(err) && !/relation .* does not exist/.test(String(err && err.message))) log.warn('confirm rewards failed', { err: err && err.message }); });
   } catch (err) {
     if (!db.isUnavailable(err)) log.error('scheduler tick failed', { err });
