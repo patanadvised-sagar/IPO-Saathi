@@ -9,7 +9,7 @@ import { pScreen, PACT, PFORMS, pChange } from "./partners.js";   /* work item 1
 import { iScreen, IACT, IFORMS, iChange } from "./integrations.js";   /* NSE eIPO connection (additive) */
 
 const GENERIC_LOGIN = "Email, password or code is incorrect";
-const AUDIT_ACTIONS = ["login","login_failed","ipo_create","ipo_update","ipo_delete","gmp_update","logo_upload","push","sync","integration_update","integration_test","integration_password","integration_allotment"];
+const AUDIT_ACTIONS = ["login","login_failed","ipo_create","ipo_update","ipo_delete","gmp_update","logo_upload","push","sync","integration_update","integration_test","integration_password","integration_allotment","integration_send"];
 const SCHEDULE = "Full sync 09:00 & 16:00 IST · Light sync (GMP & subscription) every 30 min, 09:00–17:30 IST · Mon–Fri";
 
 /* =====================================================================

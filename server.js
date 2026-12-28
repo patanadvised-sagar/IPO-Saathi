@@ -244,6 +244,9 @@ crm.get('/integrations/bse', async () => bse.getBse(env));
 crm.put('/integrations/bse', async (ctx) => bse.saveBse(ctx.body, actorOf(ctx), env));
 crm.post('/integrations/bse/test', async (ctx) => bse.testBse(ctx.body, actorOf(ctx), env));
 crm.post('/integrations/bse/allotment', async (ctx) => bse.fetchAllotmentNow(ctx.body, actorOf(ctx), env));
+crm.post('/integrations/bse/send', async (ctx) => bse.sendBidsNow(actorOf(ctx), env));
+crm.post('/integrations/bse/status', async (ctx) => bse.syncStatusNow(actorOf(ctx), env));
+crm.post('/integrations/bse/password', async (ctx) => bse.changeBsePassword(ctx.body, actorOf(ctx), env));
 crm.post('/integrations/bse/allotment-file', async (ctx) => {
   const f = await bse.allotmentFile(ctx.body?.symbol, ctx.body?.issueType, actorOf(ctx), env);
   return { name: f.name, base64: f.buffer.toString('base64') };
@@ -463,7 +466,7 @@ async function tick() {
       await core.scheduledSync(mode, env);
     }
     await core.sendDuePush(env);
-    await bse.scheduledBseAllotment(env).catch((err) => { if (!db.isUnavailable(err)) log.warn('BSE allotment fetch failed', { err: err && err.message }); });
+    await bse.bseTick(env).catch((err) => { if (!db.isUnavailable(err)) log.warn('BSE job failed', { err: err && err.message }); });
     await partners.confirmDueRewards().catch((err) => { if (!db.isUnavailable(err) && !/relation .* does not exist/.test(String(err && err.message))) log.warn('confirm rewards failed', { err: err && err.message }); });
   } catch (err) {
     if (!db.isUnavailable(err)) log.error('scheduler tick failed', { err });
