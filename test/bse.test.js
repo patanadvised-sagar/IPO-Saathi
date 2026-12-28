@@ -1,86 +1,248 @@
-import test from 'node:test';
+// BSE iBBS (lib/bse.js, lib/bse-integration.js) and shared routing (lib/bid-routing.js): pure parts
+// plus the HTTP session against a fake fetch. No real BSE, no database.
+import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { bseUrl, pick, mapAllotRow, bseSession } from '../lib/bse.js';
-import { validateBseInput, bseView, planAllotment, dematKey, isAllotmentSlot } from '../lib/bse-integration.js';
+import crypto from 'node:crypto';
+import {
+  BSE_URLS, bseUrl, pick, isOkCode, bsePasswordProblem, keyBytes, checksum, bseSession,
+  mapAllotRow, mapAppStatus, subStatusFrom, buildOrder, readOrderResponse, loginErrorText,
+} from '../lib/bse.js';
+import {
+  validateBseInput, bseView, urlsFor, planAllotment, dematKey, afterOrder, valuesBeforeModify,
+  isAllotmentSlot, isSendWindow, isStatusSlot, passwordDaysLeft,
+} from '../lib/bse-integration.js';
+import { routeFor, pendingAction } from '../lib/bid-routing.js';
 
-const SAMPLE = { AllotedPrice: '0.00', AllotedQty: '0', ResponseErrorcode: '0', ResponseMessage: '', TradePrice: '300.0000', TradeQty: '100', applicationno: '910000089', client_BeneFeciary_ID: '10920279', dpid: 'IN301983', membercode: '1003', orderno: '968320507', panno: 'AAAAA0000A', symbol: 'MDRCL' };
+const KEY = 'K'.repeat(32);
+const IV = 'I'.repeat(16);
 
-test('url and case-insensitive pick', () => {
-  assert.equal(bseUrl('https://x.test/api/', '/v1/', 'login'), 'https://x.test/api/v1/login');
-  assert.equal(bseUrl('https://x.test/api', '', 'login'), 'https://x.test/api/login');
+function decrypt(b64, key, iv) {
+  const d = iv ? crypto.createDecipheriv('aes-256-cbc', Buffer.from(key), Buffer.from(iv)) : crypto.createDecipheriv('aes-256-ecb', Buffer.from(key), null);
+  return Buffer.concat([d.update(Buffer.from(b64, 'base64')), d.final()]).toString('utf8');
+}
+const sha = (s) => crypto.createHash('sha256').update(s, 'utf8').digest('hex');
+
+test('URLs and small helpers', () => {
+  assert.equal(bseUrl('https://x/svc/', 'v1', '/login'), 'https://x/svc/v1/login');
+  assert.match(BSE_URLS.production.order, /^https:\/\/ibbsbidapi\.bseindia\.com\//);
+  assert.match(BSE_URLS.uat.message, /^https:\/\/uat\.bseindia\.in\/ibbsmsgapi\//);
   assert.equal(pick({ TOKEN: 'a' }, 'token'), 'a');
+  assert.ok(isOkCode('0') && isOkCode(0) && isOkCode('') && !isOkCode('012'));
+  assert.deepEqual(urlsFor({ environment: 'uat' }), BSE_URLS.uat);
+  assert.deepEqual(urlsFor({ environment: 'custom', orderBaseUrl: 'https://o', messageBaseUrl: 'https://m' }), { order: 'https://o', message: 'https://m' });
 });
 
-test('maps the sample allotment row from BSE', () => {
-  const r = mapAllotRow(SAMPLE);
-  assert.equal(r.appNo, '910000089'); assert.equal(r.bidQty, 100); assert.equal(r.bidPrice, 300);
-  assert.equal(r.allottedQty, 0); assert.equal(r.ok, true); assert.equal(r.dpId, 'IN301983'); assert.equal(r.clientId, '10920279');
+test('password rules: 8 chars, upper, lower, digit, special', () => {
+  assert.equal(bsePasswordProblem('Demo@123'), null);
+  assert.ok(bsePasswordProblem('Demo@12'));
+  assert.ok(bsePasswordProblem('demo@123'));
+  assert.ok(bsePasswordProblem('Demoa123'));
+  assert.ok(bsePasswordProblem('Demo@abc'));
 });
 
-function fakeFetch(handlers) {
+test('keyBytes accepts text, hex and base64 of the right length', () => {
+  assert.equal(keyBytes(KEY, 32).length, 32);
+  assert.equal(keyBytes('ab'.repeat(32), 32).length, 32);
+  assert.equal(keyBytes(crypto.randomBytes(32).toString('base64'), 32).length, 32);
+  assert.equal(keyBytes('short', 32), null);
+  assert.equal(keyBytes('', 32), null);
+});
+
+test('checksum = AES-256(SHA256 hex of the payload), ECB without IV, CBC with IV', () => {
+  const p = '{"a":1}';
+  assert.equal(decrypt(checksum(p, Buffer.from(KEY)), KEY), sha(p));
+  assert.equal(decrypt(checksum(p, Buffer.from(KEY), Buffer.from(IV)), KEY, IV), sha(p));
+  assert.notEqual(checksum(p, Buffer.from(KEY)), checksum(p, Buffer.from(KEY), Buffer.from(IV)));
+});
+
+function fakeFetch(handler) {
   const calls = [];
-  const fn = async (url, opts) => {
-    calls.push({ url, opts, body: JSON.parse(opts.body) });
-    const h = handlers[url.split('/').pop()];
-    const out = typeof h === 'function' ? h(opts) : h;
-    return new Response(out.binary || JSON.stringify(out.json), { status: out.status || 200, headers: { 'content-type': out.binary ? 'application/zip' : 'application/json' } });
+  const f = async (url, init) => {
+    calls.push({ url, headers: init.headers, body: init.body });
+    const r = await handler(url, JSON.parse(init.body || '{}'), init.headers);
+    const status = r.status || 200;
+    const text = typeof r.body === 'string' ? r.body : JSON.stringify(r.body);
+    return { status, ok: status < 400, text: async () => text, arrayBuffer: async () => Buffer.from(text) };
   };
-  fn.calls = calls;
-  return fn;
+  f.calls = calls;
+  return f;
 }
 
-test('login then allotment sends MEMBERCODE / LOGIN / TOKEN headers', async () => {
-  const f = fakeFetch({ login: { json: { membercode: '325', token: 'tok123', errorcode: 0, message: 'ok' } }, Allocationdownload_New: { json: [SAMPLE] } });
-  const s = bseSession({ baseUrl: 'https://bse.test/api', apiVersion: 'v1', member: '325', loginId: 'L1', password: 'pw', ibbsId: 'B1' }, { fetchImpl: f });
-  await s.login();
-  assert.deepEqual(f.calls[0].body, { membercode: '325', loginid: 'L1', password: 'pw', ibbsid: 'B1' });
-  const rows = await s.allotment('mdrcl', ['910000089']);
-  assert.equal(rows.length, 1);
-  const h = f.calls[1].opts.headers;
-  assert.equal(h.TOKEN, 'tok123'); assert.equal(h.MEMBERCODE, '325'); assert.equal(h.LOGIN, 'L1');
-  assert.deepEqual(f.calls[1].body, { symbol: 'MDRCL', appno: ['910000089'] });
-  assert.ok(!f.calls[1].url.includes('pw'));
+const CFG = { baseUrl: 'https://bse.test/svc', member: 'DEMO01', loginId: 'DEMOAPI1', password: 'Demo@123', ibbsId: 'B001', checksumKey: KEY };
+
+test('login sends the doc body and headers, then uses the token with a checksum', async () => {
+  const f = fakeFetch((url, body) => url.endsWith('/v1/login')
+    ? { body: { token: 'TK1', errorcode: '0', branchcode: 'BR', message: 'ok' } }
+    : { body: [{ scripid: 'DEMO', issuetype: 'BB' }] });
+  const s = bseSession(CFG, { fetchImpl: f });
+  const r = await s.login();
+  assert.equal(r.branchCode, 'BR');
+  const [login] = f.calls;
+  assert.equal(login.url, 'https://bse.test/svc/v1/login');
+  assert.deepEqual(JSON.parse(login.body), { membercode: 'DEMO01', loginid: 'DEMOAPI1', password: 'Demo@123', ibbsid: 'B001' });
+  assert.equal(login.headers.Membercode, 'DEMO01');
+  assert.equal(login.headers.Login, 'DEMOAPI1');
+  assert.equal(login.headers.Token, '');
+  assert.equal(decrypt(login.headers.Checksum, KEY), sha(login.body));
+  const issues = await s.openIssues();
+  assert.equal(issues.length, 1);
+  assert.equal(f.calls[1].headers.Token, 'TK1');
+  assert.equal(f.calls[1].url, 'https://bse.test/svc/v1/openissue_new');
 });
 
-test('login failure and zip download', async () => {
-  const bad = bseSession({ baseUrl: 'https://bse.test', member: '1', loginId: 'L', password: 'x' }, { fetchImpl: fakeFetch({ login: { json: { errorcode: '101', message: 'INVALID PASSWORD' } } }) });
-  await assert.rejects(bad.login(), /INVALID PASSWORD/);
-  const zip = Buffer.from([0x50, 0x4b, 3, 4, 1, 2]);
-  const s = bseSession({ baseUrl: 'https://bse.test', apiVersion: 'v1', member: '1', loginId: 'L', password: 'x' }, { fetchImpl: fakeFetch({ login: { json: { token: 't', errorcode: 0 } }, Allocationdownload: { binary: zip } }) });
-  await s.login();
-  assert.deepEqual(await s.allotmentFile('ABC', 'IPO'), zip);
-  const nf = bseSession({ baseUrl: 'https://bse.test', member: '1', loginId: 'L', password: 'x' }, { fetchImpl: fakeFetch({ login: { status: 404, json: {} } }) });
-  await assert.rejects(nf.login(), /404/);
+test('login errors: expired password, invalid, common codes', async () => {
+  const exp = bseSession(CFG, { fetchImpl: fakeFetch(() => ({ body: { errorcode: '012', message: 'Change Password' } })) });
+  await assert.rejects(exp.login(), (e) => e.code === 'passwordExpired');
+  const bad = bseSession(CFG, { fetchImpl: fakeFetch(() => ({ body: { errorcode: '014', message: 'Invalid' } })) });
+  await assert.rejects(bad.login(), (e) => e.code === 'login');
+  const ck = bseSession(CFG, { fetchImpl: fakeFetch(() => ({ body: { errorcode: '94', errormsg: 'bad checksum' } })) });
+  await assert.rejects(ck.login(), (e) => e.code === 'e94' && /Checksum/.test(e.message));
+  const none = bseSession(CFG, { fetchImpl: fakeFetch(() => ({ body: [{ errorcode: '96', errormsg: 'No record' }] })) });
+  assert.deepEqual(await none.openIssues(), []);
+  const ip = bseSession(CFG, { fetchImpl: fakeFetch(() => ({ status: 403, body: '' })) });
+  await assert.rejects(ip.login(), (e) => e.code === 'auth');
+  assert.match(loginErrorText('006', ''), /API/i);
+  assert.throws(() => bseSession({ ...CFG, checksumKey: 'short' }), (e) => e.code === 'config');
+});
+
+const BID = {
+  app_no: 'IS261228000001', pay_mode: 'upi', category: 'retail', client_name: 'Demo Client (test)', dp_type: 'CDSL',
+  dp_id: '12081600', dp_client_id: '00000001', pan: 'aaaaa0000a', upi: 'demo@upi', qty: 50, price: 300, cutoff: true, exch_ref: '',
+};
+
+test('buildOrder: CDSL, NSDL, cut-off price, modify / cancel, ASBA refused', () => {
+  const n = buildOrder(BID, { symbol: 'demo', cutoffPrice: 310 }, 'N');
+  assert.equal(n.scripid, 'DEMO');
+  assert.equal(n.depository, 'CDSL');
+  assert.equal(n.dpid, '0');
+  assert.equal(n.clientbenfid, '1208160000000001');
+  assert.equal(n.category, 'IND');
+  assert.equal(n.panno, 'AAAAA0000A');
+  assert.equal(n.bankname, '8888');
+  assert.equal(n.location, 'UPIIDL');
+  assert.equal(n.asba_upiid, '1');
+  assert.equal(n.chequeamount, '15500.00');
+  assert.deepEqual(n.bids, [{ bidid: '', quantity: '50', rate: '310.00', cuttoffflag: '1', orderno: 'IS261228000001', actioncode: 'N' }]);
+  assert.equal(n.applicantname, 'Demo Client test');
+  const nsdl = buildOrder({ ...BID, dp_type: 'NSDL', dp_id: 'IN300000', dp_client_id: '10000001', cutoff: false, category: 'hni' }, { symbol: 'DEMO' }, 'N', { hni: 'NOH' });
+  assert.equal(nsdl.dpid, 'IN300000');
+  assert.equal(nsdl.clientbenfid, '10000001');
+  assert.equal(nsdl.category, 'NOH');
+  assert.equal(nsdl.bids[0].rate, '300.00');
+  assert.equal(nsdl.bids[0].cuttoffflag, '0');
+  const m = buildOrder({ ...BID, exch_ref: '777' }, { symbol: 'DEMO', cutoffPrice: 310 }, 'M');
+  assert.equal(m.bids[0].bidid, '777');
+  assert.equal(m.bids[0].actioncode, 'M');
+  assert.throws(() => buildOrder(BID, { symbol: 'DEMO' }, 'D'), (e) => e.code === 'bidid');
+  assert.throws(() => buildOrder({ ...BID, pay_mode: 'asba' }, { symbol: 'DEMO' }, 'N'), (e) => e.code === 'asba');
+});
+
+test('readOrderResponse and afterOrder', () => {
+  const ok = readOrderResponse({ applicationno: 'X', bids: [{ bidid: '555', errorcode: '0', message: 'Bid placed' }] });
+  assert.deepEqual(ok, { ok: true, bidId: '555', message: 'Bid placed', code: '0' });
+  const bad = readOrderResponse({ bids: [{ errorcode: '120', message: 'Invalid PAN' }] });
+  assert.equal(bad.ok, false);
+  assert.equal(readOrderResponse({ errorcode: '99', errormessage: 'format' }).ok, false);
+  assert.equal(readOrderResponse({ bids: [{ errorcode: '0', message: 'Bid id 42 saved' }] }).bidId, '42');
+  assert.deepEqual(afterOrder('N', ok), { status: 'accepted', exchRef: '555', subStatus: 'not_received', msg: 'Bid placed', event: 'bse_accepted' });
+  assert.equal(afterOrder('N', bad).status, 'rejected');
+  assert.equal(afterOrder('M', bad).event, 'bse_modify_rejected');
+  assert.equal(afterOrder('M', bad).status, 'accepted');
+  assert.equal(afterOrder('D', ok).status, 'cancelled');
+  assert.equal(afterOrder('D', bad).status, 'accepted');
+});
+
+test('application status → our sub-status', () => {
+  const s = mapAppStatus({ applicationno: 'A1', scripid: 'demo', dpstatus: 's', sponsorbankpaystatus: '100', sponsorbankamtblocked: '15000', bids: [{ bidid: '9', quantity: '50', rate: '300', cuttoffflag: '1', orderstatus: 'a' }] });
+  assert.equal(s.symbol, 'DEMO');
+  assert.equal(s.dpStatus, 'S');
+  assert.equal(s.amountBlocked, 15000);
+  assert.deepEqual(s.bids[0], { bidId: '9', qty: 50, rate: 300, cutoff: true, orderNo: '', status: 'A' });
+  assert.equal(subStatusFrom(s), 'mandate_accepted');
+  assert.equal(subStatusFrom({ ...s, dpStatus: 'R' }), 'pan_dp_mismatch');
+  assert.equal(subStatusFrom({ ...s, payStatus: '1' }), 'mandate_pending');
+  assert.equal(subStatusFrom({ ...s, payStatus: '10' }), 'mandate_pending');
+  assert.equal(subStatusFrom({ ...s, payStatus: '31' }), 'mandate_declined');
+  for (const p of ['11', '12', '21', '110']) assert.equal(subStatusFrom({ ...s, payStatus: p }), 'mandate_rejected');
+  assert.equal(subStatusFrom({ ...s, payStatus: '' }), 'not_received');
+  assert.equal(subStatusFrom(null), 'not_received');
+});
+
+test('valuesBeforeModify reads the last modified entry', () => {
+  const b = { qty: 60, price: 310, cutoff: false, category: 'retail', history: [{ action: 'placed' }, { action: 'modified', from: { qty: 50, price: 300, cutoff: true } }] };
+  assert.deepEqual(valuesBeforeModify(b), { qty: 50, price: 300, cutoff: true, category: 'retail', amount: 15000 });
+  assert.equal(valuesBeforeModify({ history: [] }), null);
 });
 
 test('settings validation', () => {
-  const v = validateBseInput({ enabled: true, baseUrl: 'https://bse.test/api/', member: '325', loginId: '1027518API1', ibbsId: 'ABC123', password: 'p' });
-  assert.equal(v.ok, true); assert.equal(v.config.baseUrl, 'https://bse.test/api'); assert.equal(v.secrets.password, 'p');
-  assert.ok(!('password' in v.config));
-  assert.equal(validateBseInput({ enabled: true }).fields.baseUrl !== undefined, true);
-  assert.equal(validateBseInput({ baseUrl: 'ftp://x' }).ok, false);
-  assert.equal(validateBseInput({ baseUrl: 'http://x.test' }).ok, false);
-  const view = bseView({ config: v.config, secrets: { password: 'CIPHERTEXT-XYZ' }, status: {} }, { NODE_ENV: 'test' });
-  assert.equal(view.ready, true); assert.equal(view.passwordSet, true); assert.ok(!JSON.stringify(view).includes('CIPHERTEXT-XYZ'));
+  const ok = validateBseInput({ enabled: true, environment: 'uat', member: 'DEMO01', loginId: 'DEMOAPI1', ibbsId: 'B001', password: 'Demo@123', checksumKey: KEY, hniCode: 'noh' });
+  assert.ok(ok.ok, JSON.stringify(ok.fields));
+  assert.equal(ok.config.environment, 'uat');
+  assert.equal(ok.config.hniCode, 'NOH');
+  assert.equal(ok.secrets.password, 'Demo@123');
+  assert.equal(ok.secrets.checksumKey, KEY);
+  assert.equal('password' in ok.config, false);
+  const missing = validateBseInput({ enabled: true });
+  assert.ok(missing.fields.member && missing.fields.loginId && missing.fields.ibbsId);
+  const custom = validateBseInput({ environment: 'custom' });
+  assert.ok(custom.fields.orderBaseUrl && custom.fields.messageBaseUrl);
+  const bad = validateBseInput({ environment: 'x', password: '123456789', checksumKey: 'short', checksumIv: 'short', orderBaseUrl: 'ftp://x', hniCode: '1' });
+  for (const k of ['environment', 'password', 'checksumKey', 'checksumIv', 'orderBaseUrl', 'hniCode']) assert.ok(bad.fields[k], k);
+  const clear = validateBseInput({ clearPassword: true, clearChecksumKey: 'on' });
+  assert.deepEqual(clear.clear, { password: true, checksumKey: true, checksumIv: false });
 });
 
-test('allotment plan matches by app no, then demat', () => {
-  const rows = [mapAllotRow({ ...SAMPLE, applicationno: 'BSE1', AllotedQty: '100' }), mapAllotRow({ ...SAMPLE, applicationno: 'X9', dpid: 'IN300000', client_BeneFeciary_ID: '12345678', AllotedQty: '0' }), mapAllotRow({ ...SAMPLE, applicationno: 'ERR', ResponseErrorcode: '5' })];
-  const bids = [
-    { id: 'a', appNo: 'BSE1', dpId: '', dpClientId: '', status: 'accepted', allottedQty: 0 },
-    { id: 'b', appNo: 'IS-1', dpId: 'IN300000', dpClientId: '12345678', status: 'queued', allottedQty: 0 },
-    { id: 'c', appNo: 'ERR', dpId: '', dpClientId: '', status: 'accepted', allottedQty: 0 },
-    { id: 'd', appNo: 'BSE1', dpId: '', dpClientId: '', status: 'cancelled', allottedQty: 0 },
-  ];
-  const p = planAllotment(bids, rows);
-  assert.deepEqual(p.map((x) => [x.id, x.status, x.allottedQty]), [['a', 'allotted', 100], ['b', 'not_allotted', 0]]);
-  assert.deepEqual(planAllotment([{ ...bids[0], status: 'allotted', allottedQty: 100 }], rows), []);
-  assert.equal(dematKey('in301983 ', '10920279'), 'IN30198310920279');
+test('safe view never includes secrets and lists what is missing', () => {
+  const v = bseView({ config: { member: 'DEMO01', loginId: 'DEMOAPI1', ibbsId: 'B001', enabled: true }, secrets: { password: 'CIPHERTEXT-XYZ' }, status: {} }, { PAN_ENC_KEY: '' });
+  assert.equal(JSON.stringify(v).includes('CIPHERTEXT-XYZ'), false);
+  assert.equal(v.passwordSet, true);
+  assert.equal(v.checksumKeySet, false);
+  assert.deepEqual(v.missing, ['Checksum key']);
+  assert.equal(v.ready, false);
+  assert.equal(v.active, false);
+  assert.deepEqual(v.urls, BSE_URLS.production);
 });
 
-test('allotment slot: :05 past each hour 10–21 IST', () => {
-  assert.equal(isAllotmentSlot(new Date('2026-12-25T04:35:00Z')), true);  // 10:05 IST
-  assert.equal(isAllotmentSlot(new Date('2026-12-25T04:36:00Z')), false);
-  assert.equal(isAllotmentSlot(new Date('2026-12-25T03:35:00Z')), false); // 09:05 IST
-  assert.equal(isAllotmentSlot(new Date('2026-12-25T15:35:00Z')), true);  // 21:05 IST
+test('password expiry: 15 days', () => {
+  const now = new Date('2026-12-28T00:00:00Z');
+  assert.equal(passwordDaysLeft('2026-12-28T00:00:00Z', now), 15);
+  assert.equal(passwordDaysLeft('2026-12-10T00:00:00Z', now), -3);
+  assert.equal(passwordDaysLeft(null, now), null);
+});
+
+test('allotment rows and plan', () => {
+  const r = mapAllotRow({ applicationno: 'A1', symbol: 'demo', dpid: 'IN300000', client_BeneFeciary_ID: '10000001', AllotedQty: '50', TradeQty: '50', ResponseErrorcode: '0' });
+  assert.equal(r.allottedQty, 50);
+  assert.equal(dematKey('IN300000', '10000001'), 'IN30000010000001');
+  const cdsl = mapAllotRow({ applicationno: 'ZZ', dpid: '0', client_BeneFeciary_ID: '1208160000000001', AllotedQty: '0', ResponseErrorcode: '0' });
+  const plan = planAllotment([
+    { id: 1, appNo: 'A1', status: 'accepted', allottedQty: 0, dpId: 'IN300000', dpClientId: '10000001' },
+    { id: 2, appNo: 'B2', status: 'accepted', allottedQty: 0, dpId: '12081600', dpClientId: '00000001' },
+    { id: 3, appNo: 'C3', status: 'cancelled', allottedQty: 0, dpId: 'IN300000', dpClientId: '10000001' },
+  ], [r, cdsl]);
+  assert.deepEqual(plan.map((p) => [p.id, p.status, p.allottedQty]), [[1, 'allotted', 50], [2, 'not_allotted', 0]]);
+});
+
+test('IST time slots', () => {
+  // 2026-12-28 is a Monday. 10:30 IST = 05:00 UTC.
+  assert.equal(isSendWindow(new Date('2026-12-28T05:00:00Z')), true);
+  assert.equal(isSendWindow(new Date('2026-12-27T05:00:00Z')), false); // Sunday
+  assert.equal(isSendWindow(new Date('2026-12-28T11:31:00Z')), false); // 17:01 IST
+  assert.equal(isStatusSlot(new Date('2026-12-28T05:03:00Z')), false); // 10:33 IST
+  assert.equal(isStatusSlot(new Date('2026-12-28T04:32:00Z')), true);  // 10:02 IST
+  assert.equal(isAllotmentSlot(new Date('2026-12-28T04:35:00Z')), true); // 10:05 IST
+  assert.equal(isAllotmentSlot(new Date('2026-12-28T04:36:00Z')), false);
+});
+
+test('routing: one exchange per application, SME issues forced, no fallback', () => {
+  const both = { BSE: true, NSE: true };
+  assert.equal(routeFor('BSE, NSE', 'BSE', both), 'BSE');
+  assert.equal(routeFor('BSE, NSE', 'NSE', both), 'NSE');
+  assert.equal(routeFor('NSE SME', 'BSE', both), 'NSE');
+  assert.equal(routeFor('NSE EMERGE SME', 'BSE', both), 'NSE');
+  assert.equal(routeFor('BSE SME', 'NSE', both), 'BSE');
+  assert.equal(routeFor('BSE SME', 'NSE', { BSE: false, NSE: true }), '');
+  assert.equal(routeFor('BSE, NSE', 'BSE', { BSE: false, NSE: true }), '');
+  assert.equal(routeFor('BSE, NSE', '', both), '');
+  assert.equal(pendingAction({ status: 'queued', exch_ref: '' }), 'N');
 });
