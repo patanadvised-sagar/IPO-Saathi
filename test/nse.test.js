@@ -24,7 +24,7 @@ test('dates and auth header follow the NSE documents', () => {
 test('names are cleaned and matched across sources', () => {
   assert.equal(prettyName('ABC INFRA LIMITED'), 'Abc Infra');
   assert.equal(prettyName('JSW CEMENT LTD'), 'JSW Cement');
-  assert.equal(prettyName('Test Industries Ltd.'), 'Test Industries');
+  assert.equal(prettyName('Sample Industries Ltd.'), 'Sample Industries');
   assert.equal(prettyName('SHREE RAM AND SONS INDIA LIMITED'), 'Shree Ram and Sons India');
   assert.equal(nameKey('ABC Infra Limited'), nameKey('abc infra'));
   assert.equal(nameKey('Shree & Co Ltd'), nameKey('Shree and Co'));
@@ -38,14 +38,14 @@ test('working days skip weekends and NSE holidays', () => {
 });
 
 const MASTER = {
-  symbol: 'TESTIPO', name: 'Test Industries', issueType: 'EQUITY', lotSize: 1, minBidQuantity: 100, faceValue: 10,
+  symbol: 'SAMPLEIPO', name: 'Sample Industries', issueType: 'EQUITY', lotSize: 1, minBidQuantity: 100, faceValue: 10,
   minPrice: 12.0, maxPrice: 12.5, tickSize: 0.05, cutoffPrice: 12.5, biddingStartDate: '16-12-2026', biddingEndDate: '18-12-2026',
   dailyStartTime: '10:00:00', dailyEndTime: '17:00:00', isin: 'INE121212121', issueSize: 150000000, registrar: 'XYZ Registrars',
 };
 
 test('IPO master row maps to our IPO shape', () => {
   const m = mapMasterRow(MASTER);
-  assert.equal(m.nseSymbol, 'TESTIPO');
+  assert.equal(m.nseSymbol, 'SAMPLEIPO');
   assert.equal(m.type, 'Mainboard');
   assert.equal(m.lot, 100);
   assert.equal(m.priceLow, 12);
@@ -61,6 +61,9 @@ test('IPO master row maps to our IPO shape', () => {
   assert.equal(mapMasterRow({ ...MASTER, subType: 'SME' }).type, 'SME');
   assert.equal(mapMasterRow({ ...MASTER, issueSize: 1875000000 }, new Set(), { issueSizeUnit: 'rupees' }).sizeCr, 187.5);
   assert.equal(isEquityIpo({ issueType: 'REITS' }), false);
+  assert.equal(mapMasterRow({ ...MASTER, symbol: 'TESTSMEAPI', name: 'TEST SME API' }), null);
+  assert.equal(mapMasterRow({ ...MASTER, symbol: 'CONCEPTIA', name: 'Conceptia Ltd' }).nseSymbol, 'CONCEPTIA');
+  assert.ok(mapMasterRow({ ...MASTER, symbol: 'TESTSMEAPO' }, new Set(), { includeTestIssues: true }));
 });
 
 test('subscription from category-wise demand', () => {
@@ -131,10 +134,10 @@ function fakeNse({ password = 'Zcs@44556677' } = {}) {
       if (req.url === '/eipo/v1/logout') return send({ status: 'success' });
       if (req.url === '/eipo/v1/ipomaster') return authed ? send({ status: 'success', data: [{ ...MASTER, biddingStartDate: '18-12-2026', biddingEndDate: '22-12-2026' }, { ...MASTER, symbol: 'DEBT1', issueType: 'DEBT' }] }) : send({ status: 'failed', reason: 'no token' }, 401);
       if (req.url.startsWith('/eipo/v1/holidaymaster/')) return send({ status: 'success', data: [{ date: '25-12-2026', desc: 'Christmas', segmentEligibility: ['IPO', 'DEBT'] }] });
-      if (req.url === '/eipo/mktdata/v1/catwise/TESTIPO') {
+      if (req.url === '/eipo/mktdata/v1/catwise/SAMPLEIPO') {
         if (req.headers.authorization !== queryAuthHeader('M0001', 'U0001', password)) return send({ status: 'failed' }, 401);
         if (req.method === 'GET') return send({}, 405);
-        return send({ symbol: 'TESTIPO', status: 'success', demand: [{ category: 'QIB', subCategory: 'FII', quantity: 30000000 }, { category: 'RETAIL', subCategory: 'IND', quantity: 52500000 }] });
+        return send({ symbol: 'SAMPLEIPO', status: 'success', demand: [{ category: 'QIB', subCategory: 'FII', quantity: 30000000 }, { category: 'RETAIL', subCategory: 'IND', quantity: 52500000 }] });
       }
       send({ status: 'failed', reason: 'not found' }, 404);
     });
@@ -156,7 +159,7 @@ test('web session and query client talk to the host as documented', async () => 
     assert.equal(calls[1].headers['access-token'], 'tok123');
     assert.ok(calls.some((c) => c.url === '/eipo/v1/holidaymaster/01-12-2026/31-12-2026'));
     const q = nseQuery({ baseUrl: base, member: 'M0001', loginId: 'U0001', password: 'Zcs@44556677' });
-    const d = await q.catwise('TESTIPO'); // GET → 405 → POST
+    const d = await q.catwise('SAMPLEIPO'); // GET → 405 → POST
     assert.equal(d.length, 2);
     const bad = nseSession({ baseUrl: base, member: 'M0001', loginId: 'U0001', password: 'wrong' });
     await assert.rejects(bad.login(), /Invalid credentials/);
@@ -176,7 +179,7 @@ test('NSE provider returns equity IPOs with demand for open issues', async () =>
     assert.equal(items[0].list, '2026-12-28'); // 24th, 26-27 weekend, 25th holiday → 23, 24, 28
     assert.equal(items[0].catwise.length, 2);
     const live = await p.fetchLiveUpdates();
-    assert.ok(live.nse.TESTIPO);
+    assert.ok(live.nse.SAMPLEIPO);
     const broken = nseProvider({ enabled: true, environment: 'custom', baseUrl: base, member: 'M0001', loginId: 'U0001', password: 'nope' }, { env: { NODE_ENV: 'test' } });
     const ok = { name: 'apify', isConfigured: () => true, fetchCurrentIpos: async () => [{ name: 'A' }], fetchLiveUpdates: async () => ({ gmp: { a: 5 }, subs: {} }) };
     const c = combinedProvider([ok, broken]);
