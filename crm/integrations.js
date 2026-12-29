@@ -196,8 +196,8 @@ export function iChange(e){
 /* ---------------------------------------------------------------- BSE iBBS ------------------------------------------- */
 const B = { err: {}, busy: false, run: "", file: false, fileErr: {}, pwBusy: false, pwErr: {}, draft: null };
 const loadB = () => cache.need("i:bse", () => aapi("/integrations/bse"));
-const B_CHECKS = ["enabled", "sendBids", "fetchStatus", "fetchAllotment", "clearPassword", "clearChecksumKey", "clearChecksumIv"];
-const B_TEXTS = ["environment", "orderBaseUrl", "messageBaseUrl", "member", "loginId", "ibbsId", "password", "checksumKey", "checksumIv", "hniCode", "testSymbol"];
+const B_CHECKS = ["enabled", "sendBids", "fetchStatus", "fetchAllotment", "clearPassword", "clearChecksumKey"];
+const B_TEXTS = ["environment", "orderBaseUrl", "messageBaseUrl", "member", "loginId", "ibbsId", "password", "checksumKey", "checksumRounds", "hniCode", "testSymbol"];
 function readB(f){
   const d = {};
   B_CHECKS.forEach(k => { if (f.elements[k]) d[k] = f.elements[k].checked; });
@@ -246,9 +246,9 @@ function bseScreen(){
       ${c.environment === "custom" ? urlInfo : ""}
       <div class="arow">${bfield("member", "Member code", c.member, { extra: 'maxlength="10" autocomplete="off" spellcheck="false"' })}${bfield("loginId", "API login id", c.loginId, { extra: 'maxlength="15" autocomplete="off" spellcheck="false"' })}${bfield("ibbsId", "iBBS id", c.ibbsId, { extra: 'maxlength="10" autocomplete="off" spellcheck="false"' })}</div>
       <div class="arow">${bfield("password", "API password", c.password || "", { type: "password", help: secretHelp(v.passwordSet), extra: 'autocomplete="new-password" maxlength="8"' })}
-        ${bfield("checksumKey", "Checksum key", c.checksumKey || "", { type: "password", help: secretHelp(v.checksumKeySet) + " 32 bytes, from BSE.", extra: 'autocomplete="off" maxlength="100"' })}
-        ${bfield("checksumIv", "Checksum IV (if BSE gave one)", c.checksumIv || "", { type: "password", help: secretHelp(v.checksumIvSet) + " 16 bytes. Empty = AES-ECB.", extra: 'autocomplete="off" maxlength="60"' })}</div>
-      <div class="row" style="gap:18px;flex-wrap:wrap">${v.passwordSet ? check("clearPassword", "Remove the saved password", c.clearPassword) : ""}${v.checksumKeySet ? check("clearChecksumKey", "Remove the saved checksum key", c.clearChecksumKey) : ""}${v.checksumIvSet ? check("clearChecksumIv", "Remove the saved IV", c.clearChecksumIv) : ""}</div>
+        ${bfield("checksumKey", "Checksum key", c.checksumKey || "", { type: "password", help: secretHelp(v.checksumKeySet) + " The key BSE gave for this environment (UAT and live differ).", extra: 'autocomplete="off" maxlength="100"' })}
+        ${bfield("checksumRounds", "Checksum salt rounds", c.checksumRounds ? String(c.checksumRounds) : "", { help: `Empty = BSE's value: ${c.environment === "uat" ? "100000 (UAT)" : "1000 (live)"}. Change only if BSE says so.`, extra: 'inputmode="numeric" maxlength="7"' })}</div>
+      <div class="row" style="gap:18px;flex-wrap:wrap">${v.passwordSet ? check("clearPassword", "Remove the saved password", c.clearPassword) : ""}${v.checksumKeySet ? check("clearChecksumKey", "Remove the saved checksum key", c.clearChecksumKey) : ""}</div>
     </section>
     <section class="acard" style="padding:20px;margin-bottom:16px"><h2 class="w8" style="font-size:15px">What BSE does</h2>
       ${check("sendBids", "Send partners' bids to BSE", c.sendBids, "UPI applications routed to BSE are sent every minute from 10:00 to 17:00 IST on weekdays, with their modifications and cancellations. ASBA applications are not sent (BSE needs the bank's RBI and location codes).")}
@@ -310,7 +310,7 @@ Object.assign(IFORMS, {
     } catch (e){
       B.busy = false;
       B.err = e && e.fields ? Object.fromEntries(Object.entries(e.fields).map(([k, m]) => [k, String(m)])) : { _form: errMsg(e) };
-      if (B.draft){ B.draft.password = ""; B.draft.checksumKey = ""; B.draft.checksumIv = ""; }
+      if (B.draft){ B.draft.password = ""; B.draft.checksumKey = ""; }
       rerender(); focusSoon("[aria-invalid=true]"); toast(errMsg(e), 96);
     }
   },

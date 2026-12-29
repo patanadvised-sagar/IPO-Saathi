@@ -4,23 +4,24 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import {
-  BSE_URLS, bseUrl, pick, isOkCode, bsePasswordProblem, keyBytes, checksum, bseSession,
+  BSE_URLS, bseUrl, pick, isOkCode, bsePasswordProblem, checksum, checksumKeyIv, CHECKSUM_ROUNDS, bseSession,
   mapAllotRow, mapAppStatus, subStatusFrom, buildOrder, readOrderResponse, loginErrorText,
 } from '../lib/bse.js';
 import {
   validateBseInput, bseView, urlsFor, planAllotment, dematKey, afterOrder, valuesBeforeModify,
-  isAllotmentSlot, isSendWindow, isStatusSlot, passwordDaysLeft,
+  isAllotmentSlot, isSendWindow, isStatusSlot, passwordDaysLeft, roundsFor,
 } from '../lib/bse-integration.js';
 import { routeFor, pendingAction } from '../lib/bid-routing.js';
 
-const KEY = 'K'.repeat(32);
-const IV = 'I'.repeat(16);
+const KEY = 'DEMOKEY';
+const ROUNDS = 1000;
 
-function decrypt(b64, key, iv) {
-  const d = iv ? crypto.createDecipheriv('aes-256-cbc', Buffer.from(key), Buffer.from(iv)) : crypto.createDecipheriv('aes-256-ecb', Buffer.from(key), null);
+function decrypt(b64, keyText, rounds) {
+  const { key, iv } = checksumKeyIv(keyText, rounds);
+  const d = crypto.createDecipheriv('aes-256-cbc', key, iv);
   return Buffer.concat([d.update(Buffer.from(b64, 'base64')), d.final()]).toString('utf8');
 }
-const sha = (s) => crypto.createHash('sha256').update(s, 'utf8').digest('hex');
+const sha = (s) => crypto.createHash('sha256').update(s, 'utf8').digest('hex').toUpperCase();
 
 test('URLs and small helpers', () => {
   assert.equal(bseUrl('https://x/svc/', 'v1', '/login'), 'https://x/svc/v1/login');
@@ -40,19 +41,28 @@ test('password rules: 8 chars, upper, lower, digit, special', () => {
   assert.ok(bsePasswordProblem('Demo@abc'));
 });
 
-test('keyBytes accepts text, hex and base64 of the right length', () => {
-  assert.equal(keyBytes(KEY, 32).length, 32);
-  assert.equal(keyBytes('ab'.repeat(32), 32).length, 32);
-  assert.equal(keyBytes(crypto.randomBytes(32).toString('base64'), 32).length, 32);
-  assert.equal(keyBytes('short', 32), null);
-  assert.equal(keyBytes('', 32), null);
+// BSE's worked sample ("Steps For Generation: V1"). Its payload shows the password masked, so the
+// sample hash is taken as given: decrypting BSE's checksum with the UAT key must give that hash.
+const BSE_SAMPLE_HASH = '3ACB64CC321072B2EE1EA80F5D7CC3A29DCE43F053C24A034F3B2F252FD3D0AA';
+const BSE_SAMPLE_CHECKSUM = 'fDxOfnogt8t/3fYHwUTG1mwcpCwRlV1JixZPdQ8QSEkBLVisHAopMlhiN+/dw0hftgDYQAYyMJgLVfAvEMJblflYVx9j4t+Zu+R608Esl0k=';
+
+test('checksum matches BSE\'s worked sample (UAT key, 1000 salt rounds)', () => {
+  assert.equal(decrypt(BSE_SAMPLE_CHECKSUM, 'IBBSIBBS', 1000), BSE_SAMPLE_HASH);
+  // Our encryption of the same hash gives BSE's checksum byte for byte.
+  const { key, iv } = checksumKeyIv('IBBSIBBS', 1000);
+  const c = crypto.createCipheriv('aes-256-cbc', key, iv);
+  assert.equal(Buffer.concat([c.update(BSE_SAMPLE_HASH, 'utf8'), c.final()]).toString('base64'), BSE_SAMPLE_CHECKSUM);
 });
 
-test('checksum = AES-256(SHA256 hex of the payload), ECB without IV, CBC with IV', () => {
+test('checksum = AES-256-CBC(upper-case SHA256 hex), key/IV from key text and salt rounds', () => {
   const p = '{"a":1}';
-  assert.equal(decrypt(checksum(p, Buffer.from(KEY)), KEY), sha(p));
-  assert.equal(decrypt(checksum(p, Buffer.from(KEY), Buffer.from(IV)), KEY, IV), sha(p));
-  assert.notEqual(checksum(p, Buffer.from(KEY)), checksum(p, Buffer.from(KEY), Buffer.from(IV)));
+  assert.equal(decrypt(checksum(p, KEY, ROUNDS), KEY, ROUNDS), sha(p));
+  assert.notEqual(checksum(p, KEY, 1000), checksum(p, KEY, 2000));
+  assert.notEqual(checksum(p, 'IBBS', 1000), checksum(p, 'IBBSIBBS', 1000));
+  assert.deepEqual(CHECKSUM_ROUNDS, { uat: 100000, production: 1000 });
+  assert.equal(roundsFor({ environment: 'uat' }), 100000);
+  assert.equal(roundsFor({ environment: 'production' }), 1000);
+  assert.equal(roundsFor({ environment: 'uat', checksumRounds: 1000 }), 1000);
 });
 
 function fakeFetch(handler) {
@@ -68,7 +78,7 @@ function fakeFetch(handler) {
   return f;
 }
 
-const CFG = { baseUrl: 'https://bse.test/svc', member: 'DEMO01', loginId: 'DEMOAPI1', password: 'Demo@123', ibbsId: 'B001', checksumKey: KEY };
+const CFG = { baseUrl: 'https://bse.test/svc', member: 'DEMO01', loginId: 'DEMOAPI1', password: 'Demo@123', ibbsId: 'B001', checksumKey: KEY, checksumRounds: ROUNDS };
 
 test('login sends the doc body and headers, then uses the token with a checksum', async () => {
   const f = fakeFetch((url, body) => url.endsWith('/v1/login')
@@ -83,7 +93,7 @@ test('login sends the doc body and headers, then uses the token with a checksum'
   assert.equal(login.headers.Membercode, 'DEMO01');
   assert.equal(login.headers.Login, 'DEMOAPI1');
   assert.equal(login.headers.Token, '');
-  assert.equal(decrypt(login.headers.Checksum, KEY), sha(login.body));
+  assert.equal(decrypt(login.headers.Checksum, KEY, ROUNDS), sha(login.body));
   const issues = await s.openIssues();
   assert.equal(issues.length, 1);
   assert.equal(f.calls[1].headers.Token, 'TK1');
@@ -102,7 +112,6 @@ test('login errors: expired password, invalid, common codes', async () => {
   const ip = bseSession(CFG, { fetchImpl: fakeFetch(() => ({ status: 403, body: '' })) });
   await assert.rejects(ip.login(), (e) => e.code === 'auth');
   assert.match(loginErrorText('006', ''), /API/i);
-  assert.throws(() => bseSession({ ...CFG, checksumKey: 'short' }), (e) => e.code === 'config');
 });
 
 const BID = {
@@ -175,21 +184,23 @@ test('valuesBeforeModify reads the last modified entry', () => {
 });
 
 test('settings validation', () => {
-  const ok = validateBseInput({ enabled: true, environment: 'uat', member: 'DEMO01', loginId: 'DEMOAPI1', ibbsId: 'B001', password: 'Demo@123', checksumKey: KEY, hniCode: 'noh' });
+  const ok = validateBseInput({ enabled: true, environment: 'uat', member: 'DEMO01', loginId: 'DEMOAPI1', ibbsId: 'B001', password: 'Demo@123', checksumKey: KEY, checksumRounds: '', hniCode: 'noh' });
   assert.ok(ok.ok, JSON.stringify(ok.fields));
   assert.equal(ok.config.environment, 'uat');
   assert.equal(ok.config.hniCode, 'NOH');
   assert.equal(ok.secrets.password, 'Demo@123');
   assert.equal(ok.secrets.checksumKey, KEY);
+  assert.equal(ok.config.checksumRounds, 0);
+  assert.equal(validateBseInput({ checksumRounds: '100000' }).config.checksumRounds, 100000);
   assert.equal('password' in ok.config, false);
   const missing = validateBseInput({ enabled: true });
   assert.ok(missing.fields.member && missing.fields.loginId && missing.fields.ibbsId);
   const custom = validateBseInput({ environment: 'custom' });
   assert.ok(custom.fields.orderBaseUrl && custom.fields.messageBaseUrl);
-  const bad = validateBseInput({ environment: 'x', password: '123456789', checksumKey: 'short', checksumIv: 'short', orderBaseUrl: 'ftp://x', hniCode: '1' });
-  for (const k of ['environment', 'password', 'checksumKey', 'checksumIv', 'orderBaseUrl', 'hniCode']) assert.ok(bad.fields[k], k);
+  const bad = validateBseInput({ environment: 'x', password: '123456789', checksumKey: 'x'.repeat(101), checksumRounds: '1.5', orderBaseUrl: 'ftp://x', hniCode: '1' });
+  for (const k of ['environment', 'password', 'checksumKey', 'checksumRounds', 'orderBaseUrl', 'hniCode']) assert.ok(bad.fields[k], k);
   const clear = validateBseInput({ clearPassword: true, clearChecksumKey: 'on' });
-  assert.deepEqual(clear.clear, { password: true, checksumKey: true, checksumIv: false });
+  assert.deepEqual(clear.clear, { password: true, checksumKey: true });
 });
 
 test('safe view never includes secrets and lists what is missing', () => {

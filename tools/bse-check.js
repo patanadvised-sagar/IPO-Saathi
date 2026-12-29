@@ -3,13 +3,13 @@
 //
 // Usage (from the app folder, or from a folder holding tools/ and lib/bse.js):
 //   node tools/bse-check.js [production|uat]
-// It asks for member code, API login id, iBBS id, password, checksum key and (optional) IV.
+// It asks for member code, API login id, iBBS id, password, checksum key and salt rounds.
 // Secrets are typed without echo and are never written to disk or printed.
 //
 // What it does: logs in to BSE's bidding (order) service and logs out, then logs in to the message
 // service, reads the list of open issues, and logs out. It places no bid and changes no password.
 import readline from 'node:readline';
-import { bseSession, BSE_URLS, BseError } from '../lib/bse.js';
+import { bseSession, BSE_URLS, BseError, CHECKSUM_ROUNDS } from '../lib/bse.js';
 
 const env = (process.argv[2] || 'production').toLowerCase();
 if (!BSE_URLS[env]) { console.error('Use: node tools/bse-check.js [production|uat]'); process.exit(2); }
@@ -30,7 +30,7 @@ const cfg = {
   ibbsId: await ask('iBBS id: '),
   password: await ask('API password (hidden): ', { secret: true }),
   checksumKey: await ask('Checksum key (hidden): ', { secret: true }),
-  checksumIv: await ask('Checksum IV, Enter if none (hidden): ', { secret: true }),
+  checksumRounds: Number(await ask(`Checksum salt rounds (Enter = ${CHECKSUM_ROUNDS[env]}): `)) || CHECKSUM_ROUNDS[env],
 };
 
 let failed = false;
