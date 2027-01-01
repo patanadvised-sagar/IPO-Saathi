@@ -61,3 +61,16 @@
   .aside .anav{height:40px;flex:none}
   .aside .navgrp{padding-top:10px}
 }
+/* Partner requests (sign-ups waiting for approval) */
+.preqtabs{display:inline-flex;margin-bottom:16px}
+.preqtabs a{padding:0 14px;height:34px;border-radius:8px;font-weight:700;font-size:13px;color:var(--muted);display:inline-flex;align-items:center}
+.preqtabs a[aria-current=page]{background:var(--brand);color:#fff}
+.st-changes{background:var(--blueSoft);color:var(--blue)}
+.preqopen{display:inline-flex;align-items:center;gap:6px}
+.preq{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:16px;align-items:start}
+.preq aside{position:sticky;top:16px}
+.preqkv{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:14px;margin-top:12px}
+.preqkv dt{font-size:12px;font-weight:600;color:var(--muted)}.preqkv dd{font-size:14px;font-weight:700;margin-top:3px;overflow-wrap:anywhere}
+.preqmore{display:flex;gap:10px;margin-top:14px;padding-top:14px;border-top:1px solid var(--line)}.preqmore button{flex:1;padding:0 8px;text-align:center}
+@media (max-width:900px){.preq{grid-template-columns:1fr}.preq aside{position:static}}
+.st-approved{background:var(--upSoft);color:var(--up)}

@@ -15,6 +15,7 @@ const core = await import('./lib/core.js');
 const partners = await import('./lib/partners.js');
 const brokerIpo = await import('./lib/broker-ipo.js');
 const profiles = await import('./lib/partner-profile.js');
+const requests = await import('./lib/partner-requests.js');
 const leaflets = await import('./lib/leaflets.js');
 const integrations = await import('./lib/integrations.js');
 const nseBids = await import('./lib/nse-bids.js');
@@ -159,9 +160,18 @@ partnerApi.post('/api/partner/verify-otp', async (ctx) => {
   const r = await partners.brokerVerifyOtp(ctx.body, ctx.ip, env);
   if (ctx.brokerToken) await auth.deleteSession(ctx.brokerToken).catch(() => {});
   H.appendCookie(ctx.res, partnerCookie(r.session.token, auth.SESSION_TTL.broker));
-  return { broker: r.broker, csrf: r.session.csrf };
+  return { broker: r.broker ?? null, applicant: Boolean(r.applicant), csrf: r.session.csrf };
 }, { auth: 'none', csrf: false });
-partnerApi.get('/api/partner/me', async (ctx) => ({ ...(await partners.brokerMe(brokerOf(ctx))), csrf: ctx.broker.csrf }));
+partnerApi.get('/api/partner/me', async (ctx) => {
+  if (ctx.applicant) return { applicant: await requests.applicantView(ctx.applicant.subject), csrf: ctx.applicant.csrf };
+  if (!ctx.broker) throw new H.HttpError(401, 'Please sign in.');
+  return { ...(await partners.brokerMe(brokerOf(ctx))), csrf: ctx.broker.csrf };
+}, { auth: 'none' });
+// Partner sign-up: the only write open to someone who is not approved yet.
+partnerApi.post('/api/partner/application', async (ctx) => {
+  if (!ctx.applicant) throw new H.HttpError(401, 'Please confirm your mobile number again.');
+  return { applicant: await requests.submitRequest(ctx.applicant.subject, ctx.body, ctx.ip) };
+}, { auth: 'none' });
 partnerApi.post('/api/partner/logout', async (ctx) => {
   if (ctx.brokerToken) await auth.deleteSession(ctx.brokerToken);
   clearPartner(ctx.res);
@@ -281,6 +291,9 @@ crm.get('/brokers/:id', async (ctx) => partners.adminGetBroker(ctx.params.id));
 crm.put('/brokers/:id', async (ctx) => partners.adminUpdateBroker(ctx.params.id, ctx.body, actorOf(ctx)));
 crm.get('/brokers/:id/profile', async (ctx) => profiles.adminProfile(ctx.params.id));
 crm.put('/brokers/:id/profile', async (ctx) => profiles.adminSaveProfile(ctx.params.id, ctx.body, actorOf(ctx)));
+crm.get('/partner-requests', async () => requests.adminListRequests());
+crm.get('/partner-requests/:id', async (ctx) => requests.adminGetRequest(ctx.params.id));
+crm.post('/partner-requests/:id/decision', async (ctx) => requests.adminDecide(ctx.params.id, ctx.body, actorOf(ctx)));
 crm.get('/leaflets', async () => leaflets.adminList());
 crm.get('/leaflets/:id', async (ctx) => leaflets.adminGet(ctx.params.id));
 crm.put('/leaflets/:id', async (ctx) => leaflets.adminSave(ctx.params.id, ctx.body, actorOf(ctx)));
@@ -338,8 +351,10 @@ async function runRoute(ctx, match, kind) {
     }
   } else if (kind === 'partner') {
     ctx.brokerToken = cookies[PARTNER_COOKIE] || null;
-    ctx.broker = await loadSession(ctx.brokerToken, ['broker']);
-    if (route.opts.csrf !== false) requireCsrf(ctx, ctx.broker);
+    const s = await loadSession(ctx.brokerToken, ['broker', 'broker_applicant']);
+    ctx.broker = s && s.kind === 'broker' ? s : null; // an applicant never counts as a partner
+    ctx.applicant = s && s.kind === 'broker_applicant' ? s : null;
+    if (route.opts.csrf !== false) requireCsrf(ctx, s);
     if (route.opts.auth !== 'none' && !ctx.broker) throw new H.HttpError(401, 'Please sign in.');
   } else {
     ctx.adminToken = cookies[ADMIN_COOKIE] || null;

@@ -68,6 +68,7 @@ export const ICONS = {
  lock:'<rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>',
  unlock:'<rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 9.9-1"/>',
  alert:'<circle cx="12" cy="12" r="10"/><line x1="12" x2="12" y1="8" y2="12"/><line x1="12" x2="12.01" y1="16" y2="16"/>',
+ checkS:'<path d="M20 6 9 17l-5-5"/>',
  /* work item 15 (additive) */
  gift:'<rect x="3" y="8" width="18" height="4" rx="1"/><path d="M12 8v13"/><path d="M19 12v7a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-7"/><path d="M7.5 8a2.5 2.5 0 0 1 0-5A4.8 8 0 0 1 12 8a4.8 8 0 0 1 4.5-5 2.5 2.5 0 0 1 0 5"/>',
  wallet:'<path d="M19 7V4a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1"/><path d="M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4"/>',
@@ -110,6 +111,26 @@ export function confirmDlg(title, text, okLabel, onOk){
   ok.onclick = () => { d.close(); onOk(); }; d.querySelector("#dlg-no").onclick = () => d.close();
   d.showModal(); d.querySelector("#dlg-no").focus();
 }
+
+/* =====================================================================
+   Mobile number fields: <input data-mobile> takes digits only, ten at most. A pasted or autofilled
+   +91 / 91 / 0 in front is dropped. Runs in the capture phase, so every screen reads the clean value.
+   ===================================================================== */
+export function tenDigits(raw){
+  let d = String(raw ?? "").replace(/\D/g, "");
+  if (d.length >= 12 && d.startsWith("91")) d = d.slice(2); else if (d.length >= 11 && d.startsWith("0")) d = d.slice(1);
+  return d.slice(0, 10);
+}
+if (typeof document !== "undefined") document.addEventListener("input", e => {
+  const el = e.target; if (!el.matches || !el.matches("input[data-mobile]")) return;
+  let v = tenDigits(el.value);
+  /* "+91" typed key by key: the + is remembered, and the 91 after it is dropped */
+  if (/^\s*\+/.test(el.value)) el.dataset.plus = "1";
+  if (el.dataset.plus && v.length > 1){ delete el.dataset.plus; if (v === "91") v = ""; }
+  if (v === el.value) return;
+  const left = String(el.value).slice(0, el.selectionStart ?? el.value.length).replace(/\D/g, "").length;
+  el.value = v; if (document.activeElement === el) el.setSelectionRange(Math.min(left, v.length), Math.min(left, v.length));
+}, true);
 
 /* =====================================================================
    Fetch wrapper. Errors carry {status, fields, offline} so screens can map them to the

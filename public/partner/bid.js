@@ -38,7 +38,7 @@ function view(){
     form = `<form class="card2 sec bidform" data-form="apply" novalidate>
       <h2>Your details</h2>
       <div class="frow"><div><label class="flbl" for="b-pan">PAN</label><input id="b-pan" class="inp2 up" maxlength="10" autocomplete="off" value="${esc(f.pan)}" data-k="pan" ${inv("pan")}>${fe("pan")}</div>
-        <div><label class="flbl" for="b-mob">Mobile number</label><input id="b-mob" class="inp2" inputmode="numeric" autocomplete="tel" value="${esc(f.mobile)}" data-k="mobile" ${inv("mobile")}><p class="hint">The number your broker has on file.</p>${fe("mobile")}</div></div>
+        <div><label class="flbl" for="b-mob">Mobile number</label><input id="b-mob" class="inp2" data-mobile inputmode="numeric" autocomplete="tel" value="${esc(f.mobile)}" data-k="mobile" ${inv("mobile")}><p class="hint">The number your broker has on file.</p>${fe("mobile")}</div></div>
       <h2 class="bidh2">Your bid</h2>
       <span class="flbl">Category</span><div class="chips" role="group" aria-label="Category">${Object.entries(CAT).map(([k, l]) => `<button type="button" class="chipp" aria-pressed="${f.category === k}" data-act="cat" data-v="${k}">${l}</button>`).join("")}</div>
       <div class="frow"><div><label class="flbl" for="b-q">Quantity (shares)</label><div class="stepbox"><button type="button" class="btns" data-act="lot" data-v="-1" aria-label="One lot less">−</button><input id="b-q" class="inp2" inputmode="numeric" value="${esc(f.qty)}" data-k="qty" ${inv("qty")}><button type="button" class="btns" data-act="lot" data-v="1" aria-label="One lot more">+</button></div><p class="hint">${Number.isInteger(lots) && lots > 0 ? `${lots} lot${lots === 1 ? "" : "s"} · ` : ""}lot of ${groupIndian(i.lot)}</p>${fe("qty")}</div>

@@ -49,6 +49,8 @@ const toCsv = rows => rows.map(r => r.map(csvCell).join(",")).join("\r\n") + "\r
 /* ---------------- resources ---------------- */
 const PR = {
   brokers: () => cache.need("p:brokers", () => aapi("/brokers")),
+  requests: () => cache.need("p:reqs", () => aapi("/partner-requests")),
+  request: id => cache.need("p:req:" + id, () => aapi(`/partner-requests/${encodeURIComponent(id)}`)),
   broker: id => cache.need("p:broker:" + id, () => aapi(`/brokers/${encodeURIComponent(id)}`)),
   offers: () => cache.need("p:offers", () => aapi("/offers")),
   offer: id => cache.need("p:offer:" + id, () => aapi(`/offers/${encodeURIComponent(id)}`)),
@@ -67,19 +69,55 @@ const PN = [["/brokers", "Brokers", "briefcase"], ["/leaflets", "IPO leaflets", 
 setExtraNav(sub => {
   if (UI.me && !cache.peek("p:offers")) PR.offers();   /* approvals badge on every page */
   const pend = (ok(cache.peek("p:offers")) || {}).pending || 0;
-  return `<div class="navgrp" aria-hidden="true">Partners &amp; offers</div>${PN.map(([r, l, icn]) => `<a class="anav" href="#${r}" data-testid="admin-nav-${l}" ${sub.startsWith(r) ? 'aria-current="page"' : ""}>${ic(icn, 20)}<span>${l}</span>${r === "/offers" && pend ? `<span class="ncount" aria-label="${pend} waiting for approval">${pend}</span>` : ""}</a>`).join("")}`;
+  if (UI.me){ if (cache.peek("p:reqs")) cache.refreshIfOlder("p:reqs", 60000); else PR.requests(); }
+  const reqs = (ok(cache.peek("p:reqs")) || {}).pending || 0;
+  return `<div class="navgrp" aria-hidden="true">Partners &amp; offers</div>${PN.map(([r, l, icn]) => `<a class="anav" href="#${r}" data-testid="admin-nav-${l}" ${sub.startsWith(r) ? 'aria-current="page"' : ""}>${ic(icn, 20)}<span>${l}</span>${r === "/offers" && pend ? `<span class="ncount" aria-label="${pend} waiting for approval">${pend}</span>` : ""}${r === "/brokers" && reqs ? `<span class="ncount" aria-label="${reqs} new partner request${reqs === 1 ? "" : "s"}">${reqs}</span>` : ""}</a>`).join("")}`;
 });
 
 /* =====================================================================
    Brokers
    ===================================================================== */
+const REQ_ST = { pending: "Needs review", changes: "Waiting for applicant", rejected: "Rejected", approved: "Approved" };
+const reqTabs = cur => { const n = (ok(cache.peek("p:reqs")) || {}).pending || 0; return `<nav class="afilter preqtabs" aria-label="Partners">${[["/brokers", "Partners"], ["/brokers/requests", `Requests${n ? ` (${n})` : ""}`]].map(([r, l]) => `<a href="#${r}" ${cur === r ? 'aria-current="page"' : ""}>${l}</a>`).join("")}</nav>`; };
+function requestsScreen(){
+  const e = PR.requests(), s = st(e), list = (ok(e) || {}).requests || [];
+  const rows = list.map(r => `<tr><td><a href="#/brokers/requests/${esc(r.id)}">${esc(r.firm)}</a><div class="w5 muted" style="font-size:12px">${esc(r.name)}</div></td><td class="pmono">${esc(r.ref)}</td><td>${esc(r.bizType)}</td><td>${esc(r.city)}</td><td>${esc(fmtTs(r.submittedAt))}</td><td>${pill(r.status, REQ_ST[r.status])}</td><td><a class="pbtn3 preqopen" href="#/brokers/requests/${esc(r.id)}">${r.status === "pending" ? "Review" : "Open"}</a></td></tr>`);
+  return ashell("/brokers", "Partner requests", `${reqTabs("/brokers/requests")}<p class="w5 muted" style="font-size:13px;margin-bottom:16px;max-width:640px">People who signed up at <b>/partner</b>. They can sign in to the partner portal only after you approve them.</p>${s === "loading" ? aLoading() : s === "error" ? aError("partner requests") : table("Partner requests", ["Applicant", "Request", "Type", "City", "Sent", "Status", ""], rows, "No requests yet. New sign-ups from the partner page appear here.")}`);
+}
+function requestScreen(id){
+  const e = PR.request(id), s = st(e);
+  if (s !== "ok") return ashell("/brokers", "Partner request", s === "loading" ? aLoading("form") : s === "notfound" ? `<div class="acard"><p class="aempty">Request not found.</p></div>` : aError("this request"));
+  const r = e.d.request, d = P.draft && P.draft._id === id ? P.draft : {}, done = r.status === "approved", act = P.reqAct;
+  const wa = t => `https://wa.me/91${r.phone}?text=${encodeURIComponent(t)}`;
+  const kv = rows => `<dl class="preqkv">${rows.map(([a, b]) => `<div><dt>${a}</dt><dd>${esc(b || "Not given")}</dd></div>`).join("")}</dl>`;
+  const head = `<div class="row" style="gap:12px;flex-wrap:wrap;margin-bottom:16px"><a class="pbtn2" href="#/brokers/requests">${ic("back", 16)} All requests</a>${pill(r.status, REQ_ST[r.status])}<span class="w6 muted" style="font-size:13px">${esc(r.ref)}, sent ${esc(fmtTs(r.submittedAt))}${r.rev > 1 ? `, corrected ${r.rev - 1} time${r.rev > 2 ? "s" : ""}` : ""}</span></div>`;
+  const warn = done ? "" : `${r.phoneVerified ? "" : `<p class="pwarn" style="margin-bottom:12px"><b>This mobile number is not proven.</b> SMS is not set up, so the code was shown on screen. Call ${esc(r.phone)} and confirm it is really them before you approve.</p>`}${r.matches.map(m => `<p class="pwarn" style="margin-bottom:12px">Same ${esc(m.on.join(" and "))} as an existing partner: <a href="#/brokers/${esc(m.id)}"><b>${esc(m.firm)} (${esc(m.code)})</b></a></p>`).join("")}`;
+  const info = `<section class="acard psec"><h2>Business</h2>${kv([["Name", r.firm], ["Type", r.bizType], ["Contact person", r.name], ["Email", r.email]])}<div class="pinline" style="margin-top:16px"><b class="pmono" style="font-size:15px">+91 ${esc(r.phone)}</b><a class="pbtn3 preqopen" href="tel:+91${esc(r.phone)}">${ic("phone", 14)} Call</a><a class="pbtn3 preqopen" href="${esc(wa(done ? `Your IPO Saathi partner account is approved. Your partner code is ${r.brokerCode}. Sign in with this mobile number: ${location.origin}/partner` : `Hello ${r.name}, this is the IPO Saathi team about your partner request ${r.ref}.`))}" target="_blank" rel="noopener">${ic("share", 14)} WhatsApp</a></div></section>
+    <section class="acard psec"><h2>Registration and tax</h2>${kv([["SEBI / AP registration no.", r.regNo], ["PAN", r.panMasked], ["GSTIN", r.gstin]])}</section>
+    <section class="acard psec"><h2>Address and bank</h2>${kv([["Address", [r.addr, r.landmark, r.city, r.state, r.pincode].filter(Boolean).join(", ")], ["Bank", r.bankAccMasked ? [r.bankName, r.bankAccMasked, r.ifsc].filter(Boolean).join(" · ") : ""]])}</section>`;
+  const last = r.note ? `<p class="pinfo" style="margin-bottom:14px"><b>${r.status === "rejected" ? "Reason you gave" : "Your last message"}:</b> ${esc(r.note)}</p>` : "";
+  const side = done ? `<section class="acard psec"><h2>Approved</h2><p class="psub">Partner code ${esc(r.brokerCode)}. ${esc(r.decidedBy)}, ${esc(fmtTs(r.decidedAt))}. They can now sign in. Let them know with the WhatsApp button.</p><a class="abtn" style="height:42px;font-size:14px" href="#/brokers/${esc(r.brokerId)}">Open partner</a></section>`
+    : `<section class="acard psec"><h2>Your decision</h2>${last}${formErrBanner()}${act ? `<form data-form="pReqNote" data-id="${esc(id)}" data-v="${act}" novalidate><label class="alabel12" for="p-note">${act === "reject" ? "Why is it rejected?" : "What should they correct?"}</label><textarea id="p-note" name="note" class="ainp" maxlength="400" ${P.err.note ? 'aria-invalid="true" aria-describedby="pe-note"' : ""}>${esc(d.note || "")}</textarea>${P.err.note ? `<p class="aerr" id="pe-note">${esc(P.err.note)}</p>` : `<p class="w5 muted" style="font-size:12px;margin-top:4px">The applicant sees this message.</p>`}<div class="row" style="gap:10px;margin-top:14px"><button class="${act === "reject" ? "pbtnd" : "abtn"}" style="height:42px;font-size:14px" ${P.busy ? "disabled" : ""}>${P.busy ? spinner() : act === "reject" ? "Reject request" : "Send back"}</button><button type="button" class="pbtn2" data-act="pReqAct" data-v="">Cancel</button></div></form>`
+      : `<form data-form="pReqOk" data-id="${esc(id)}" novalidate>${field("code", "Partner code (optional)", d.code, { extra: 'maxlength="10" style="text-transform:uppercase" autocomplete="off"', help: "Leave blank to make one from the name." })}<button class="abtn" style="width:100%;margin-top:14px" ${P.busy ? "disabled" : ""}>${P.busy ? spinner(true) : "Approve partner"}</button></form><div class="preqmore"><button class="pbtn2" data-act="pReqAct" data-v="changes">Send back</button>${r.status === "rejected" ? "" : `<button class="pbtnd" data-act="pReqAct" data-v="reject">Reject</button>`}</div>`}</section>`;
+  return ashell("/brokers", r.firm, `${head}<div class="preq"><div>${warn}${info}</div><aside>${side}</aside></div>`);
+}
+async function decide(id, body){
+  if (P.busy) return;
+  const r = ok(cache.peek("p:req:" + id)); if (!r) return;
+  P.busy = true; P.err = {}; rerender();
+  try { const out = await aapi(`/partner-requests/${encodeURIComponent(id)}/decision`, { method: "POST", body: { ...body, rev: r.request.rev } });
+    P.busy = false; P.draft = null; P.reqAct = null; clearP("p:reqs", "p:brokers"); cache.clear("audit"); cache.set("p:req:" + id, out); rerender();
+    toast({ approve: `Approved. Partner code ${out.request.brokerCode}`, changes: "Sent back to the applicant.", reject: "Request rejected." }[body.action], 96); }
+  catch (e){ if (e.status === 409 && !e.fields){ clearP("p:req:" + id, "p:reqs"); } fail(e); }
+}
+
 function brokersScreen(){
   const e = PR.brokers(), s = st(e), list = (ok(e) || {}).brokers || [];
   const act = list.filter(b => b.status === "active").length, cust = list.reduce((a, b) => a + b.customers, 0), due = list.reduce((a, b) => a + b.due, 0);
   const kpis = s === "ok" ? `<div class="pk"><div class="acard"><span>Active brokers</span><b>${act}</b><span>${list.length - act} suspended</span></div><div class="acard"><span>Broker customers</span><b>${groupIndian(cust)}</b><span>Linked by code, link or admin</span></div><div class="acard"><span>Commission due</span><b>${inr(due)}</b><span>Confirmed, not yet in a payout</span></div></div>` : "";
   const rows = list.map(b => `<tr><td><a href="#/brokers/${esc(b.id)}" data-testid="broker-row-${esc(b.code)}">${esc(b.firm)}</a><div class="w5 muted" style="font-size:12px">${esc(b.name)}${b.city ? ` · ${esc(b.city)}` : ""}</div></td><td class="pmono">${esc(b.code)}</td><td>${pill(b.status)}</td><td><a href="#/brokers/${esc(b.id)}/profile">${b.profilePct ?? 0}%</a></td><td class="r">${groupIndian(b.customers)}</td><td class="r">${groupIndian(b.active)}</td><td class="r">${groupIndian(b.applications)}</td><td class="r">${groupIndian(b.allotments)}</td><td class="r">${inr(b.due)}</td></tr>`);
   const body = s === "loading" ? aLoading() : s === "error" ? aError("brokers") : table("Brokers", ["Broker", "Code", "Status", "Profile", ">Customers", ">Active 30d", ">Applications", ">Allotments", ">Due"], rows, "No brokers yet. Press “Add broker” to create the first one.");
-  return ashell("/brokers", "Brokers", `<div class="row" style="justify-content:space-between;margin-bottom:16px;gap:12px;flex-wrap:wrap"><p class="w5 muted" style="font-size:13px;max-width:640px">Brokers sign in at <b>/partner</b> with their mobile and a one-time code. Customers join a broker with the broker's code or link.</p><a class="abtn" href="#/brokers/new" data-testid="add-broker" style="height:42px;padding:0 16px;font-size:14px">${ic("plus", 18, "#fff", 2.4)}Add broker</a></div>${kpis}${body}`);
+  return ashell("/brokers", "Brokers", `${reqTabs("/brokers")}<div class="row" style="justify-content:space-between;margin-bottom:16px;gap:12px;flex-wrap:wrap"><p class="w5 muted" style="font-size:13px;max-width:640px">Brokers sign in at <b>/partner</b> with their mobile and a one-time code. Customers join a broker with the broker's code or link.</p><a class="abtn" href="#/brokers/new" data-testid="add-broker" style="height:42px;padding:0 16px;font-size:14px">${ic("plus", 18, "#fff", 2.4)}Add broker</a></div>${kpis}${body}`);
 }
 
 function brokerScreen(id){
@@ -97,7 +135,7 @@ function brokerScreen(id){
   const form = `<form data-form="pBroker" data-id="${esc(id)}" novalidate>${formErrBanner()}
     <section class="acard psec"><h2>Firm &amp; contact</h2><p class="psub">${isNew ? "The mobile number is how the broker signs in to the partner portal." : `Leave mobile, PAN or account blank to keep what is saved (${esc(b.phoneMasked)}).`}</p>
       <div class="arow">${field("firm", "Firm name", d.firm)}${field("name", "Contact person", d.name)}${field("city", "City", d.city)}</div>
-      <div class="arow">${field("phone", isNew ? "Mobile (signs in with OTP)" : "Mobile (blank = keep)", d.phone, { type: "tel", extra: 'inputmode="numeric" autocomplete="off"' })}${field("email", "Email", d.email, { type: "email" })}${field("regNo", "SEBI / AP registration no.", d.regNo)}</div></section>
+      <div class="arow">${field("phone", isNew ? "Mobile (signs in with OTP)" : "Mobile (blank = keep)", d.phone, { type: "tel", extra: 'data-mobile inputmode="numeric" autocomplete="off"' })}${field("email", "Email", d.email, { type: "email" })}${field("regNo", "SEBI / AP registration no.", d.regNo)}</div></section>
     <section class="acard psec"><h2>Tax &amp; bank (for payouts)</h2><p class="psub">PAN and account number are stored encrypted and shown masked everywhere${b ? ` · saved: ${esc(b.panMasked || "no PAN")} · ${esc(b.bankAccMasked || "no account")}` : ""}.</p>
       <div class="arow">${field("pan", "PAN", d.pan, { extra: 'maxlength="10" autocomplete="off"' })}${field("gstin", "GSTIN (optional)", d.gstin, { extra: 'maxlength="15"' })}</div>
       <div class="arow">${field("bankName", "Bank name", d.bankName)}${field("bankAcc", "Account number", d.bankAcc, { extra: 'inputmode="numeric" autocomplete="off"' })}${field("ifsc", "IFSC", d.ifsc, { extra: 'maxlength="11"' })}${field("upi", "UPI ID (optional)", d.upi)}</div></section>
@@ -202,7 +240,7 @@ function appsScreen(){
   const f = P.appForm || { phone: "", ipoId: "", category: "retail", lots: 1, status: "applied", pan: "" };
   const cust = P.appFind;
   const testCard = d.testTools ? `<section class="acard psec"><h2>Record a test application</h2><p class="psub">UAT only. Real applications will arrive from the bid API. Use this to see offers, rewards and payouts work end to end.</p>${formErrBanner()}
-    <form data-form="pApp" novalidate><div class="arow">${field("phone", "Customer mobile (must have signed in)", f.phone, { type: "tel", extra: 'inputmode="numeric"' })}
+    <form data-form="pApp" novalidate><div class="arow">${field("phone", "Customer mobile (must have signed in)", f.phone, { type: "tel", extra: 'data-mobile inputmode="numeric"' })}
       <div style="flex:2;min-width:220px"><label class="alabel" for="p-ipoId">IPO</label><select id="p-ipoId" name="ipoId" class="ainp" ${P.err.ipoId ? 'aria-invalid="true"' : ""}><option value="">Pick an IPO…</option>${ipos.map(i => `<option value="${esc(i.id)}" ${f.ipoId === i.id ? "selected" : ""}>${esc(i.name)} · ${esc(i.status)}</option>`).join("")}</select>${P.err.ipoId ? `<p class="aerr">${esc(P.err.ipoId)}</p>` : ""}</div></div>
       <div class="arow"><div style="flex:1;min-width:150px"><label class="alabel" for="p-category">Category</label><select id="p-category" name="category" class="ainp">${CATS.map(([v, l]) => `<option value="${v}" ${f.category === v ? "selected" : ""}>${l}</option>`).join("")}</select></div>
       ${field("lots", "Lots", f.lots, { type: "number", extra: 'min="1"' })}${field("pan", "PAN (optional, for duplicate checks)", f.pan, { extra: 'maxlength="10" autocomplete="off"' })}
@@ -308,8 +346,10 @@ function reportCsv(kindKey){
 export function pScreen(sub){
   const seg = sub.split("/").filter(Boolean);
   if (!["brokers", "offers", "applications", "rewards", "payouts", "reports"].includes(seg[0])) return null;
-  if (sub !== P.route){ P.route = sub; P.err = {}; P.busy = false; P.draft = null; P.rAct = null; P.moveFor = null; if (sub !== "/offers/new") P.wiz = null; }
+  if (sub !== P.route){ P.route = sub; P.err = {}; P.busy = false; P.draft = null; P.rAct = null; P.moveFor = null; P.reqAct = null; if (sub !== "/offers/new") P.wiz = null; }
   if (sub === "/brokers") return brokersScreen();
+  if (sub === "/brokers/requests") return requestsScreen();
+  if (seg[0] === "brokers" && seg[1] === "requests") return requestScreen(decodeURIComponent(seg[2]));
   if (seg[0] === "brokers" && seg[1]) return brokerScreen(decodeURIComponent(seg[1]));
   if (sub === "/offers") return offersScreen();
   if (sub === "/offers/new") return wizardScreen();
@@ -328,6 +368,7 @@ export function pScreen(sub){
 export const PACT = {
   async pCopy(el){ try { await navigator.clipboard.writeText(el.dataset.v); toast("Copied.", 96); } catch { toast(el.dataset.v, 96); } },
   pMoveFor(el){ P.moveFor = el.dataset.id; rerender(); focusSoon("#mv-b"); },
+  pReqAct(el){ P.reqAct = el.dataset.v || null; P.err = {}; rerender(); focusSoon(P.reqAct ? "#p-note" : "#p-code"); },
   pMoveOff(){ P.moveFor = null; rerender(); },
   pOfferTab(el){ P.offerTab = el.dataset.v; rerender(); },
   pWiz(el){ readWizard(); P.wiz.kind = el.dataset.v; P.wiz.audience = el.dataset.v === "commission" ? "all" : "direct"; P.err = {}; rerender(); },
@@ -395,6 +436,12 @@ export const PFORMS = {
       P.busy = false; P.draft = null; clearP("p:broker", "p:brokers");
       go(`/brokers/${r.broker.id}`); toast(isNew ? `Broker created · code ${r.broker.code}` : "Saved.", 96);
     } catch (e){ fail(e, { bankAcc: "bankAcc" }); }
+  },
+  pReqOk(f){ const id = f.dataset.id, code = f.code.value.trim().toUpperCase(); P.draft = { _id: id, code }; return decide(id, { action: "approve", code }); },
+  pReqNote(f){
+    const id = f.dataset.id, note = f.note.value.trim(); P.draft = { _id: id, note };
+    if (!note){ P.err = { note: "Write a message for the applicant." }; rerender(); focusSoon("#p-note"); return; }
+    return decide(id, { action: f.dataset.v, note });
   },
   async pMove(f){
     const body = { brokerId: f.brokerId.value || null, reason: f.reason.value.trim() };

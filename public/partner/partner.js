@@ -4,9 +4,10 @@
 import { esc, ic, groupIndian, fmtTs, fmtDate, spinner, logoMark, toast, confirmDlg, request, createCache, setHTML, OFFLINE_MSG } from "/js/kit.js";
 import { createIpo, IPO_NAV } from "/partner/ipo.js";
 import { createMarketing } from "/partner/marketing.js";
+import { createSignup } from "/partner/signup.js";
 
 /* ---------------- state + transport ---------------- */
-const S = { me: null, known: false, csrf: null, login: { step: "phone", phone: "", err: "", busy: false, devCode: null },
+const S = { me: null, app: null /* applicant waiting for approval (signup.js) */, known: false, csrf: null, login: { step: "phone", phone: "", err: "", busy: false, devCode: null },
   q: "", cf: "all", err: {}, busy: false, offer: { trigger: "allotted", amount: 25, ipoId: "", maxRewards: "", title: "", terms: "One reward per PAN. Bid must be placed in IPO Saathi. Credited after the event is confirmed." }, lastRoute: "" };
 const cache = createCache(() => schedule());
 let queued = false;
@@ -16,7 +17,7 @@ async function papi(path, opts = {}){
   if (method !== "GET" && S.csrf) headers["X-CSRF-Token"] = S.csrf;
   try { const { data } = await request("/api/partner" + path, { method, body: opts.body, headers: { ...headers, ...opts.headers }, raw: opts.raw }); if (data && data.csrf) S.csrf = data.csrf; return data; }
   catch (e){
-    if (e.status === 401 && !opts.auth){ S.me = null; S.csrf = null; cache.clear(); location.hash = "#/login"; }
+    if (e.status === 401 && !opts.auth){ S.me = null; S.app = null; S.csrf = null; cache.clear(); location.hash = "#/login"; }
     throw e;
   }
 }
@@ -65,17 +66,27 @@ function ipoGroup(route){
 }
 
 /* ---------------- screens ---------------- */
+/* mobile, then code: the same two steps for signing in and for signing up (L.signup) */
+function otpForms(){
+  const L = S.login, up = L.signup;
+  return L.step === "phone" ? `<form data-form="phone" novalidate><label class="flbl" for="lp">Mobile number</label><div class="telbox"><span aria-hidden="true">+91</span><input id="lp" name="phone" data-mobile class="inp2" type="tel" inputmode="numeric" autocomplete="tel-national" placeholder="98765 43210" value="${esc(L.phone)}" ${L.err ? 'aria-invalid="true" aria-describedby="lerr"' : ""}></div>
+      ${L.err ? `<p class="ferr" id="lerr" role="alert">${esc(L.err)}</p>` : ""}${L.unknown ? `<button type="button" class="btnq" style="width:100%;margin-top:12px" data-act="toSignup">Create a partner account with this number</button>` : ""}<button class="btnp" style="width:100%;margin-top:${L.unknown ? 10 : 18}px" ${L.busy ? "disabled" : ""}>${L.busy ? spinner(true) : up ? "Continue" : "Get code"}</button></form>`
+    : `<form data-form="otp" novalidate><label class="flbl" for="lc">Code</label><input id="lc" name="code" class="inp2" inputmode="numeric" autocomplete="one-time-code" maxlength="6" style="font-size:20px;letter-spacing:6px;text-align:center;font-weight:800" ${L.err ? 'aria-invalid="true" aria-describedby="lerr"' : ""}>
+      ${L.devCode ? `<p class="note" style="margin-top:10px">Test mode: your code is <b>${esc(L.devCode)}</b>.</p>` : ""}
+      ${L.err ? `<p class="ferr" id="lerr" role="alert">${esc(L.err)}</p>` : ""}<button class="btnp" style="width:100%;margin-top:18px" ${L.busy ? "disabled" : ""}>${L.busy ? spinner(true) : up ? "Confirm mobile number" : "Sign in"}</button>
+      <div style="text-align:center;margin-top:12px"><button type="button" class="w7" style="font-size:13px;color:var(--brandInk)" data-act="changePhone">Use a different number</button></div></form>`;
+}
+const codeSent = L => `Enter the code sent to +91 ${esc(L.phone.slice(0, 2))}••• ••${esc(L.phone.slice(-3))}.`;
 function loginScreen(){
   const L = S.login;
   return `<div class="login"><main id="main" tabindex="-1"><div class="row" style="gap:12px;justify-content:center;margin-bottom:18px">${logoMark(44)}<div><div class="w8" style="font-size:18px">IPO Saathi</div><span class="ptag">PARTNER</span></div></div>
-    <h1 class="w8" style="font-size:20px;text-align:center" tabindex="-1">Partner sign in</h1><p class="w5" style="font-size:13px;color:var(--muted);text-align:center;margin:6px 0 18px">${L.step === "phone" ? "Use the mobile number registered with IPO Saathi." : `Enter the code sent to +91 ${esc(L.phone.slice(0, 2))}••• ••${esc(L.phone.slice(-3))}.`}</p>
-    ${L.step === "phone" ? `<form data-form="phone" novalidate><label class="flbl" for="lp">Mobile number</label><input id="lp" name="phone" class="inp2" inputmode="numeric" autocomplete="tel" placeholder="98765 43210" value="${esc(L.phone)}" ${L.err ? 'aria-invalid="true" aria-describedby="lerr"' : ""}>
-      ${L.err ? `<p class="ferr" id="lerr" role="alert">${esc(L.err)}</p>` : ""}<button class="btnp" style="width:100%;margin-top:18px" ${L.busy ? "disabled" : ""}>${L.busy ? spinner(true) : "Get code"}</button></form>`
-    : `<form data-form="otp" novalidate><label class="flbl" for="lc">Code</label><input id="lc" name="code" class="inp2" inputmode="numeric" autocomplete="one-time-code" maxlength="6" style="font-size:20px;letter-spacing:6px;text-align:center;font-weight:800" ${L.err ? 'aria-invalid="true" aria-describedby="lerr"' : ""}>
-      ${L.devCode ? `<p class="note" style="margin-top:10px">Test mode: your code is <b>${esc(L.devCode)}</b>.</p>` : ""}
-      ${L.err ? `<p class="ferr" id="lerr" role="alert">${esc(L.err)}</p>` : ""}<button class="btnp" style="width:100%;margin-top:18px" ${L.busy ? "disabled" : ""}>${L.busy ? spinner(true) : "Sign in"}</button>
-      <div style="text-align:center;margin-top:12px"><button type="button" class="w7" style="font-size:13px;color:var(--brandInk)" data-act="changePhone">Use a different number</button></div></form>`}
-    <p class="w5" style="font-size:12px;color:var(--muted);text-align:center;margin-top:18px">Not a partner yet? Ask the IPO Saathi team to register you.</p></main></div>`;
+    <h1 class="w8" style="font-size:20px;text-align:center" tabindex="-1">Partner sign in</h1><p class="w5" style="font-size:13px;color:var(--muted);text-align:center;margin:6px 0 18px">${L.step === "phone" ? "Use the mobile number registered with IPO Saathi." : codeSent(L)}</p>
+    ${otpForms()}
+    ${L.step === "phone" ? `<div class="newp"><div><b>New to IPO Saathi?</b><span>Create your partner profile and send it for approval.</span></div><a class="btnq" href="#/signup">Sign up</a></div>` : ""}</main></div>`;
+}
+function signupScreen(){
+  const L = S.login;
+  return SU.startScreen(`<h2>${L.step === "phone" ? "Start with your mobile number" : "Confirm your mobile number"}</h2><p class="sub">${L.step === "phone" ? "You will use this number to sign in." : codeSent(L)}</p>${otpForms()}${L.step === "phone" ? `<p class="su-alt">Already a partner, or already applied? <a href="#/login">Sign in</a></p>` : ""}`);
 }
 
 function dashScreen(){
@@ -186,6 +197,8 @@ function earningsScreen(){
 /* ---------------- render ---------------- */
 const route = () => (location.hash.slice(1) || "/").split("?")[0].replace(/\/+$/, "") || "/";
 function screen(r){
+  if (r === "/application") return SU.screen();
+  if (r === "/signup") return signupScreen();
   if (r === "/login") return loginScreen();
   const seg = r.split("/").filter(Boolean);
   if (r === "/") return dashScreen();
@@ -201,8 +214,10 @@ function screen(r){
 function render(soft){
   const app = document.getElementById("app"), r = route();
   if (!S.known){ setHTML(app, `<main id="main" class="center" style="min-height:100vh" aria-busy="true">${spinner()}</main>`); return; }
-  if (!S.me && r !== "/login"){ location.replace("#/login"); return; }
-  if (S.me && r === "/login"){ location.replace("#/"); return; }
+  if (S.app && r !== "/application"){ location.replace("#/application"); return; }
+  if (!S.me && !S.app && r !== "/login" && r !== "/signup"){ location.replace("#/login"); return; }
+  if (!S.me && !S.app && S.login.step === "phone" && S.login.signup !== (r === "/signup")) S.login = { ...S.login, signup: r === "/signup", err: "", unknown: false };
+  if (S.me && ["/login", "/signup", "/application"].includes(r)){ location.replace("#/"); return; }
   const nav = r !== S.lastRoute;
   if (nav){ S.lastRoute = r; S.err = {}; scrollTo(0, 0); }
   const a = document.activeElement, keep = soft && a && a.id ? { id: a.id, s: a.selectionStart, e: a.selectionEnd } : null;
@@ -216,7 +231,8 @@ function render(soft){
 const ACT = {
   navIpo(){ S.navIpo = !(S.navIpo ?? true); render(true); },
   retry(){ cache.retryFailed(); render(); },
-  changePhone(){ S.login = { step: "phone", phone: S.login.phone, err: "", busy: false }; render(); focusSoon("#lp"); },
+  changePhone(){ S.login = { step: "phone", phone: S.login.phone, err: "", busy: false, signup: S.login.signup }; render(); focusSoon("#lp"); },
+  toSignup(){ location.hash = "#/signup"; },
   async copy(el){ try { await navigator.clipboard.writeText(el.dataset.v); toast("Copied.", 24); } catch { toast(el.dataset.v, 24); } },
   cf(el){ S.cf = el.dataset.v; render(); },
   trig(el){ readOffer(); S.offer.trigger = el.dataset.v; render(); },
@@ -249,9 +265,9 @@ const FORMS = {
     const L = S.login, d = f.phone.value.replace(/[\s-]/g, "").replace(/^\+?91(?=\d{10}$)/, "").replace(/^0(?=\d{10}$)/, "");
     L.phone = d;
     if (!/^[6-9]\d{9}$/.test(d)){ L.err = "Enter a valid 10-digit mobile number"; render(); focusSoon("#lp"); return; }
-    L.busy = true; L.err = ""; render();
-    try { const r = await papi("/request-otp", { method: "POST", body: { phone: d }, auth: true }); S.login = { step: "otp", phone: d, err: "", busy: false, devCode: r && r.devCode ? String(r.devCode) : null }; render(); focusSoon("#lc"); }
-    catch (e){ L.busy = false; L.err = (e.fields && e.fields.phone) || errMsg(e); render(); focusSoon("#lp"); }
+    L.busy = true; L.err = ""; L.unknown = false; render();
+    try { const r = await papi("/request-otp", { method: "POST", body: { phone: d, signup: !!L.signup }, auth: true }); S.login = { step: "otp", phone: d, signup: L.signup, err: "", busy: false, devCode: r && r.devCode ? String(r.devCode) : null }; render(); focusSoon("#lc"); }
+    catch (e){ L.busy = false; L.err = (e.fields && e.fields.phone) || errMsg(e); L.unknown = e.status === 404 && !L.signup; render(); focusSoon("#lp"); }
   },
   async otp(f){
     const L = S.login, c = f.code.value.trim();
@@ -259,7 +275,7 @@ const FORMS = {
     L.busy = true; L.err = ""; render();
     try {
       await papi("/verify-otp", { method: "POST", body: { phone: L.phone, code: c }, auth: true });
-      await loadMe(); S.login = { step: "phone", phone: "", err: "", busy: false }; location.hash = "#/"; render(); toast(`Welcome, ${S.me.name}`, 24);
+      await loadMe(); S.login = { step: "phone", phone: "", err: "", busy: false }; location.hash = S.app ? "#/application" : "#/"; render(); if (S.me) toast(`Welcome, ${S.me.name}`, 24);
     } catch (e){ L.busy = false; L.err = (e.fields && e.fields.code) || errMsg(e); render(); focusSoon("#lc"); }
   },
   async offer(f){
@@ -282,26 +298,36 @@ const FORMS = {
 document.addEventListener("click", e => {
   if (e.target.closest("#skip")){ e.preventDefault(); const m = document.getElementById("main"); if (m) m.focus(); return; }
   const el = e.target.closest("[data-act]");
-  const act = el && (ACT[el.dataset.act] || IPO.ACT[el.dataset.act] || MK.ACT[el.dataset.act]);
+  const act = el && (ACT[el.dataset.act] || IPO.ACT[el.dataset.act] || SU.ACT[el.dataset.act] || MK.ACT[el.dataset.act]);
   if (act){ e.preventDefault(); act(el); }
 });
-document.addEventListener("submit", e => { const f = e.target.closest("[data-form]"); if (f && FORMS[f.dataset.form]){ e.preventDefault(); FORMS[f.dataset.form](f); } });
+document.addEventListener("submit", e => { const f = e.target.closest("[data-form]"); if (f && (FORMS[f.dataset.form] || SU.FORMS[f.dataset.form])){ e.preventDefault(); (FORMS[f.dataset.form] || SU.FORMS[f.dataset.form])(f); } });
 document.addEventListener("input", e => {
   const k = e.target.dataset.input;
   if (k === "q"){ S.q = e.target.value; render(true); }
   if (k === "offer"){ readOffer(); render(true); }
-  if (k && (MK.onInput(e.target) || IPO.onInput(e.target))) return;
+  if (k && (SU.onInput(e.target) || MK.onInput(e.target) || IPO.onInput(e.target))) return;
 });
 document.addEventListener("change", e => { const el = e.target.closest("[data-change]"); if (el) IPO.onChange(el); if (e.target.dataset.input) MK.onChange(e.target); });
 addEventListener("hashchange", () => render());
 
 const IPO = createIpo({ S, papi, cache, shell, loading, errorBox, tbl, inr, day, pill, errMsg, focusSoon, st, ok, render: soft => render(soft) });
 const MK = createMarketing({ S, papi, cache, shell, loading, errorBox, day, errMsg, st, ok, waHref, render: soft => render(soft) });
+const SU = createSignup({ S, papi, render: soft => render(soft), errMsg, focusSoon,
+  setApplicant(a, csrf){ S.app = a; if (csrf) S.csrf = csrf; },
+  /* quiet: no question asked; phone: fill it in on the sign-in screen */
+  signOut(quiet, phone = ""){
+    const go = async () => {
+      try { await papi("/logout", { method: "POST", body: {}, auth: true }); } catch {}
+      SU.reset(); S.app = null; S.csrf = null; S.login = { step: "phone", phone, err: "", busy: false, signup: false }; location.hash = "#/login"; render();
+    };
+    if (quiet) go(); else confirmDlg("Sign out?", S.app.status === "new" ? "Your details are not sent yet and will be cleared." : "Sign in again with this mobile number to see your request.", "Sign out", go);
+  } });
 
 /* ---------------- boot ---------------- */
 async function loadMe(){
-  try { const d = await papi("/me", { auth: true }); S.me = d.broker; S.csrf = d.csrf || S.csrf; }
-  catch (e){ if (e.status === 401) S.me = null; else throw e; }
+  try { const d = await papi("/me", { auth: true }); S.me = d.broker || null; S.app = d.applicant || null; S.csrf = d.csrf || S.csrf; }
+  catch (e){ if (e.status === 401){ S.me = null; S.app = null; } else throw e; }
 }
 (async () => {
   try { await loadMe(); } catch { /* offline: show sign in */ }
