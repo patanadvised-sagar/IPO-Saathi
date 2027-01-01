@@ -2,7 +2,7 @@
    offlineGuard, ensureNotif, bidSheet, installSheet). Changes: the notification prompt is the real
    browser prompt, the install sheet drives the real beforeinstallprompt, brokers come from /api/config. */
 import { esc, ic, groupIndian, money, logoMark, toast, OFFLINE_MSG, setHTML } from "./kit.js";
-import { UI, brokers, RETAIL_CAP } from "./store.js";
+import { UI, brokers, RETAIL_CAP, APK_URL, isAndroidPhone } from "./store.js";
 import { avatar, lbl } from "./ui.js";
 import { pushAvailable, notifPermission, syncSubscription } from "./push.js";
 
@@ -63,6 +63,9 @@ export function bidSheet(){
 
 /* P4 Install (PWA): Android/desktop uses the browser's install prompt; iOS Safari needs Add to Home Screen. */
 export function installSheet(){
+  if (isAndroidPhone()) return openSheet(sheetHead("Get the IPO Saathi app", "Download the app file and install it on this phone.", `<div style="margin-bottom:14px">${logoMark(52)}</div>`)
+    + `<ol class="steps"><li><span class="n">1</span><span class="w7" style="font-size:14px;align-self:center">Tap Download and wait for the file to finish</span></li><li><span class="n">2</span><span class="w7" style="font-size:14px;align-self:center">Open ipo-saathi.apk from your downloads</span></li><li><span class="n">3</span><span class="w7" style="font-size:14px;align-self:center">If your phone asks, allow installs from this browser, then tap Install</span></li></ol>`
+    + sheetBtns(`<button class="btn-sec" data-act="sheetClose">Not now</button>`, `<a class="btn-pri" href="${APK_URL}" download="ipo-saathi.apk" data-testid="apk-link" data-autofocus>Download</a>`));
   if (UI.ios && !UI.installPrompt) return openSheet(sheetHead("Add IPO Saathi to your Home Screen", "On iPhone and iPad, Safari installs web apps from the Share menu.", `<div style="margin-bottom:14px">${logoMark(52)}</div>`)
     + `<ol class="steps"><li><span class="n">1</span><span class="w7" style="font-size:14px;align-self:center">Tap the Share button in Safari's toolbar</span></li><li><span class="n">2</span><span class="w7" style="font-size:14px;align-self:center">Scroll down and tap “Add to Home Screen”</span></li><li><span class="n">3</span><span class="w7" style="font-size:14px;align-self:center">Tap “Add”, then open IPO Saathi from your Home Screen</span></li></ol>
       <p class="w5 muted" style="font-size:12px;line-height:17px">Notifications on iPhone need iOS 16.4 or later and work only once the app is on your Home Screen.</p>`

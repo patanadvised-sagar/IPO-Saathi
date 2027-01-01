@@ -326,7 +326,7 @@ crm.get('/reports', async (ctx) => partners.adminReports(Object.fromEntries(ctx.
 // Request handling
 // ---------------------------------------------------------------------------------------------
 const APP_ROUTE = /^\/(?:|ipos|search|calendar|alerts|watchlist|allotment|profile|login|privacy|terms|rewards|payout-details|broker|ipo\/[^/]+)\/?$/;
-const NO_CACHE_EXT = new Set(['.html', '.js', '.css', '.webmanifest', '.json']);
+const NO_CACHE_EXT = new Set(['.html', '.js', '.css', '.webmanifest', '.json', '.apk']);
 
 function staticCache(file) {
   return NO_CACHE_EXT.has(path.extname(file).toLowerCase()) ? 'no-cache' : 86400;

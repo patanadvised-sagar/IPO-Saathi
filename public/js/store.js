@@ -69,6 +69,10 @@ export const savedAt = () => Number(LS.get(SAVED_AT_KEY)) || null;
 /* "Get the app" (P4) */
 export const isStandalone = () => matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
 export const isIOS = () => /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+/* Android phone in a browser: offered the app file directly until the app is on Google Play.
+   The app itself marks its user agent with IPOSaathiApp, so it never offers the download. */
+export const APK_URL = "/download/ipo-saathi.apk";
+export const isAndroidPhone = () => { const ua = navigator.userAgent; return /android/i.test(ua) && /mobile/i.test(ua) && !/IPOSaathiApp/.test(ua); };
 export const installed = () => isStandalone() || LS.get("ipo.installed") === "1";
 export const getappDismissed = () => LS.get("ipo.getappDismissed") === "1";
 

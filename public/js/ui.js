@@ -2,7 +2,7 @@
    Changes: hash hrefs (#/x) → real paths (/x); inline onclick → data-act; offline bar uses real
    network state and the time of the last successful IPO fetch; "Get the app" hides when installed. */
 import { esc, ic, groupIndian, money, priceBand, gainStr, subsStr, logoMark, logoLockup, spinner, fmtTime } from "./kit.js";
-import { UI, isWatched, alertsLoaded, installed, getappDismissed, savedAt } from "./store.js";
+import { UI, isWatched, alertsLoaded, installed, getappDismissed, savedAt, isAndroidPhone } from "./store.js";
 import { offerPill } from "./partners-ui.js";   /* work item 15: "Earn ₹x" pill */
 
 export { spinner };
@@ -70,10 +70,11 @@ export function topBar(title, showSearch=true){
 export const offlineBar = () => { if (!UI.offline) return ""; const t = savedAt();
   return `<div class="offline" role="status">${ic("alert",18,"var(--warn)")}<span>${t?`You're offline. Showing IPO data saved at ${fmtTime(t)}.`:"You're offline. Showing IPO data saved on this device."}</span></div>`; };
 /* P4: only offered when the browser can actually install (beforeinstallprompt) or on iOS Safari */
-export const canInstall = () => !!UI.installPrompt || UI.ios;
+export const canInstall = () => !!UI.installPrompt || UI.ios || isAndroidPhone();
 export function getApp(variant){
   if (getappDismissed() || installed() || !canInstall()) return "";
   const btn = `<button class="storebtn ps" data-act="install" data-testid="install-app-btn">Install app</button>`;
+  if (isAndroidPhone()) return `<div style="padding:8px 16px 0"><div class="appbar" role="region" aria-label="Download app">${logoMark(40)}<div class="f1"><div class="apptitle">Get the IPO Saathi app</div><div class="appbody">For your Android phone.</div></div><button class="storebtn ps" data-act="install" data-testid="download-app-btn">Download</button><button data-act="dismissApp" aria-label="Dismiss" data-testid="getapp-close-bar" style="margin-left:8px">${ic("x",18,"var(--brandInk)")}</button></div></div>`;
   if (variant === "sidebar") return `<div class="appcard"><button data-act="dismissApp" aria-label="Dismiss" data-testid="getapp-close-sidebar" style="position:absolute;top:10px;right:10px">${ic("x",16,"var(--brandInk)")}</button><div class="apptitle">Get the app</div><div class="appbody">Track IPOs on the go.</div><div style="display:flex;flex-direction:column;gap:8px;margin-top:10px">${btn}</div></div>`;
   return `<div style="padding:8px 16px 0"><div class="appbar" role="region" aria-label="Install app">${logoMark(40)}<div class="f1"><div class="apptitle">Get the IPO Saathi app</div><div class="appbody">Faster alerts on your phone.</div></div><div class="row" style="gap:8px">${btn}</div><button data-act="dismissApp" aria-label="Dismiss" data-testid="getapp-close-bar" style="margin-left:8px">${ic("x",18,"var(--brandInk)")}</button></div></div>`;
 }

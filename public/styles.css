@@ -224,7 +224,8 @@ dialog.dlg::backdrop{background:rgba(17,14,22,.5)}
 .dlg h2{font-weight:800;font-size:17px}
 .dlg p{font-weight:500;font-size:13px;line-height:19px;color:var(--muted);margin-top:8px}
 .dlgbtns{display:flex;gap:10px;margin-top:20px}
-.dlgbtns button{flex:1;height:44px;border-radius:12px;font-weight:700;font-size:14px;text-align:center}
+.dlgbtns button,.dlgbtns a{flex:1;height:44px;border-radius:12px;font-weight:700;font-size:14px;text-align:center}
+.dlgbtns a{display:flex;align-items:center;justify-content:center}
 .btn-sec{background:var(--brandSoft);color:var(--brandInk)}
 .btn-danger{background:var(--down);color:#fff}
 .btn-pri{background:var(--brand);color:#fff}

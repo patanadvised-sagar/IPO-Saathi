@@ -3,7 +3,7 @@
    reading data from the async cache (loading / error / ok), real paths instead of #/ hashes,
    data-act instead of inline onclick, server `today`, and the masked phone from the API. */
 import { esc, ic, groupIndian, money, priceBand, subsStr, MON, MONL, WD, D, daysFrom, logoMark, logoLockup, spinner, dstateOf } from "./kit.js";
-import { UI, R, TODAY, allIpos, isWatched, watchIds, settings, member, meKnown, reminderSet, config, cache } from "./store.js";
+import { UI, R, TODAY, allIpos, isWatched, watchIds, settings, member, meKnown, reminderSet, config, cache, isAndroidPhone, isStandalone } from "./store.js";
 import { avatar, ST_LABEL, statusPill, gainText, lbl, chip, iconBtn, loadingBlock, emptyCard, errorCard, starSvg, starBtn, ipoHref, ipoCard, compactRow, listCard,
   bellBtn, topBar, offlineBar, tabsLayout, backHeader, bp, ipoCols, ipoGrid, darkOn, skel, skelIpoCard, skelOpenCard, skelRow, skelBusy } from "./ui.js";
 import { pushAvailable, notifPermission } from "./push.js";
@@ -484,6 +484,7 @@ export function profile(){
       <div class="f1"><div class="w8" style="font-size:17px">${meLoading?spinner():m?`+91 ${esc(String(m.phoneMasked||"").replace(/^\+91\s*/,""))}`:"Guest"}</div><div class="w6 muted" style="font-size:13px;margin-top:3px">${m?`${watchIds().length} watching · ${panCount??"…"} PANs`:"Sign in to save PANs and sync across devices"}</div></div>
       ${m||meLoading?"":`<a class="row ps" href="/login?next=%2Fprofile" data-testid="profile-signin" style="gap:6px;padding:0 14px;height:38px;border-radius:10px;background:var(--brand);color:#fff;font-weight:700;font-size:13px">${ic("login",16,"#fff",2.4)}Sign in</a>`}</div>
     <div class="sf" style="border-radius:20px;margin-top:14px;overflow:hidden">${link("Watchlist",watchIds().length,"/watchlist",null,false,null,"watchlist")}<div class="sepm"></div>${link("Saved PANs",m?(panCount??"…"):"Sign in",m?"/allotment":"/login?next=%2Fallotment",null,false,null,"pans")}</div>
+    ${isAndroidPhone()&&!isStandalone()?`<div class="sf" style="border-radius:20px;margin-top:14px;overflow:hidden">${link("Download the Android app",undefined,"","download",false,"install","getapp")}</div>`:""}
     ${profileRows(link)}
     <div class="card sf" style="margin-top:14px">${lbl("SETTINGS")}${notifNote()}
       ${sw("Dark mode","Switch between light and dark themes",darkOn(),"toggleDark","dark")}
