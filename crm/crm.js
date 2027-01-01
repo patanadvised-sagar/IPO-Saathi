@@ -5,6 +5,7 @@
    No inline handlers (CSP): everything goes through data-act / data-form / data-input. */
 import { esc, ic, groupIndian, fmtTs, fmtDate, fmtTime, spinner, logoLockup, toast, confirmDlg, setHTML, OFFLINE_MSG } from "/js/kit.js";
 import { UI, API, aapi, loadMe, cache, onRender, R, AD, invalidate, ashell, STT, aLoading, aError, st } from "./core.js";
+import { lScreen, LACT, lInput, lChange, lPaint } from "./leaflets.js";
 import { pScreen, PACT, PFORMS, pChange } from "./partners.js";   /* work item 15 (additive) */
 import { iScreen, IACT, IFORMS, iChange } from "./integrations.js";   /* NSE eIPO connection (additive) */
 
@@ -232,7 +233,7 @@ function screen(sub){
   if (sub === "/push") return aPush();
   if (sub === "/users") return aUsers();
   if (sub === "/audit") return aAudit();
-  { const p = pScreen(sub); if (p) return p; }
+  { const p = lScreen(sub) || pScreen(sub); if (p) return p; }
   { const p = iScreen(sub); if (p) return p; }
   return ashell(sub, "Not found", `<p class="aempty" role="status">This page doesn't exist.</p>`);
 }
@@ -286,7 +287,7 @@ function render(){
     setHTML(app, `<main id="main" tabindex="-1" class="adm center" style="min-height:100vh;background:var(--bg);padding:24px" data-testid="error-fallback"><div role="alert" style="display:flex;flex-direction:column;align-items:center;gap:12px;text-align:center"><h1 class="w7" style="font-size:22px" tabindex="-1">Something went wrong</h1><p class="w5 muted" style="font-size:15px">Please reload the app to continue.</p><button class="abtn" style="min-width:180px;margin-top:8px" data-act="reload" data-testid="error-fallback-reload">Reload app</button></div></main>`);
     firstRender = false; return;
   }
-  setHTML(app, html);
+  setHTML(app, html); lPaint();
   if (snap) restore(snap);
   if (navigated){
     const h1 = app.querySelector("h1[tabindex]");
@@ -494,7 +495,7 @@ const FORMS = {
   },
 };
 
-Object.assign(ACT, PACT, IACT); Object.assign(FORMS, PFORMS, IFORMS);
+Object.assign(ACT, PACT, IACT, LACT); Object.assign(FORMS, PFORMS, IFORMS);
 
 /* =====================================================================
    Event wiring (no inline handlers — CSP)
@@ -506,13 +507,13 @@ document.addEventListener("click", e => {
 });
 document.addEventListener("submit", e => { const f = e.target.closest("[data-form]"); if (f && FORMS[f.dataset.form]){ e.preventDefault(); FORMS[f.dataset.form](f, e); } });
 document.addEventListener("input", e => {
-  const k = e.target.dataset.input; if (!k) return;
+  const k = e.target.dataset.input; if (!k || lInput(e.target)) return;
   if (k === "aipoQ"){ UI.aipoQ = e.target.value; UI.aipoPage = 0; render(); }
   if (k === "pushSchedule"){ const b = document.getElementById("pushbtn"); if (b && !UI.pushBusy) b.textContent = e.target.value ? "Schedule" : "Send now"; }
 });
 document.addEventListener("change", async e => {
   const k = e.target.dataset.input; if (!k) return;
-  if (iChange(e)) return;
+  if (lChange(e.target) || iChange(e)) return;
   if (await pChange(e)) return;
   if (k === "auditAct"){ UI.auditAct = e.target.value; render(); focusSoon("#aa"); }
   if (k === "subsOn"){ UI.editDraft = draftFromForm(); render(); focusSoon("[data-input=subsOn]"); }

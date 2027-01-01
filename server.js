@@ -14,6 +14,8 @@ const auth = await import('./lib/auth.js');
 const core = await import('./lib/core.js');
 const partners = await import('./lib/partners.js');
 const brokerIpo = await import('./lib/broker-ipo.js');
+const profiles = await import('./lib/partner-profile.js');
+const leaflets = await import('./lib/leaflets.js');
 const integrations = await import('./lib/integrations.js');
 const nseBids = await import('./lib/nse-bids.js');
 const ibbs = await import('./lib/bse-ibbs.js');
@@ -198,6 +200,12 @@ partnerApi.get('/api/partner/bidding-link', async (ctx) => brokerIpo.biddingLink
 // Public: a broker's client applies through the shared link /bid/<CODE> (no partner sign-in).
 partnerApi.get('/api/partner/public/:code', async (ctx) => brokerIpo.publicLinkInfo(ctx.params.code), { auth: 'none', csrf: false });
 partnerApi.post('/api/partner/public/:code/apply', async (ctx) => H.reply(201, await brokerIpo.publicLinkApply(ctx.params.code, ctx.body, ctx.ip)), { auth: 'none', csrf: false });
+// Profile (branding, address, nominee) and the IPO leaflets with the partner's branding
+partnerApi.get('/api/partner/profile', async (ctx) => profiles.partnerProfile(brokerOf(ctx)));
+partnerApi.put('/api/partner/profile', async (ctx) => profiles.partnerSaveProfile(brokerOf(ctx), ctx.body));
+partnerApi.post('/api/partner/profile/logo', async (ctx) => profiles.partnerUploadLogo(brokerOf(ctx), ctx.req.headers['content-type'], ctx.body, env), { body: 'raw' });
+partnerApi.get('/api/partner/leaflets', async (ctx) => leaflets.partnerList(brokerOf(ctx)));
+partnerApi.post('/api/partner/leaflets/:id/shared', async (ctx) => leaflets.partnerShared(brokerOf(ctx), ctx.params.id, ctx.body));
 partnerApi.get('/api/partner/forms', async (ctx) => brokerIpo.formData(brokerOf(ctx), Object.fromEntries(ctx.url.searchParams)));
 
 // ---------------------------------------------------------------------------------------------
@@ -271,6 +279,13 @@ crm.get('/brokers', async () => partners.adminListBrokers());
 crm.post('/brokers', async (ctx) => H.reply(201, await partners.adminCreateBroker(ctx.body, actorOf(ctx))));
 crm.get('/brokers/:id', async (ctx) => partners.adminGetBroker(ctx.params.id));
 crm.put('/brokers/:id', async (ctx) => partners.adminUpdateBroker(ctx.params.id, ctx.body, actorOf(ctx)));
+crm.get('/brokers/:id/profile', async (ctx) => profiles.adminProfile(ctx.params.id));
+crm.put('/brokers/:id/profile', async (ctx) => profiles.adminSaveProfile(ctx.params.id, ctx.body, actorOf(ctx)));
+crm.get('/leaflets', async () => leaflets.adminList());
+crm.get('/leaflets/:id', async (ctx) => leaflets.adminGet(ctx.params.id));
+crm.put('/leaflets/:id', async (ctx) => leaflets.adminSave(ctx.params.id, ctx.body, actorOf(ctx)));
+crm.post('/leaflets/:id/publish', async (ctx) => leaflets.adminPublish(ctx.params.id, ctx.body, actorOf(ctx)));
+crm.put('/leaflet-settings', async (ctx) => leaflets.putSettings(ctx.body, actorOf(ctx)));
 crm.get('/customers/find', async (ctx) => partners.adminFindCustomer(ctx.url.searchParams.get('phone')));
 crm.put('/customers/:id/broker', async (ctx) => partners.adminMoveCustomer(ctx.params.id, ctx.body, actorOf(ctx)));
 crm.get('/offers', async () => partners.adminListOffers());
@@ -473,6 +488,7 @@ async function tick() {
     await core.sendDuePush(env);
     await bse.bseTick(env).catch((err) => { if (!db.isUnavailable(err)) log.warn('BSE job failed', { err: err && err.message }); });
     await nseBids.nseBidTick(env).catch((err) => { if (!db.isUnavailable(err)) log.warn('NSE bidding failed', { err: err && err.message }); });
+    await leaflets.autoPublish().catch((err) => { if (!db.isUnavailable(err)) log.warn('leaflet auto publish failed', { err: err && err.message }); });
     await partners.confirmDueRewards().catch((err) => { if (!db.isUnavailable(err) && !/relation .* does not exist/.test(String(err && err.message))) log.warn('confirm rewards failed', { err: err && err.message }); });
   } catch (err) {
     if (!db.isUnavailable(err)) log.error('scheduler tick failed', { err });

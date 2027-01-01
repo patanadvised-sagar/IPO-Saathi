@@ -3,6 +3,7 @@
    never available here in full. No inline handlers (CSP): data-act / data-form only. */
 import { esc, ic, groupIndian, fmtTs, fmtDate, spinner, logoMark, toast, confirmDlg, request, createCache, setHTML, OFFLINE_MSG } from "/js/kit.js";
 import { createIpo, IPO_NAV } from "/partner/ipo.js";
+import { createMarketing } from "/partner/marketing.js";
 
 /* ---------------- state + transport ---------------- */
 const S = { me: null, known: false, csrf: null, login: { step: "phone", phone: "", err: "", busy: false, devCode: null },
@@ -13,7 +14,7 @@ function schedule(){ if (queued) return; queued = true; setTimeout(() => { queue
 async function papi(path, opts = {}){
   const method = opts.method || "GET", headers = {};
   if (method !== "GET" && S.csrf) headers["X-CSRF-Token"] = S.csrf;
-  try { const { data } = await request("/api/partner" + path, { method, body: opts.body, headers }); if (data && data.csrf) S.csrf = data.csrf; return data; }
+  try { const { data } = await request("/api/partner" + path, { method, body: opts.body, headers: { ...headers, ...opts.headers }, raw: opts.raw }); if (data && data.csrf) S.csrf = data.csrf; return data; }
   catch (e){
     if (e.status === 401 && !opts.auth){ S.me = null; S.csrf = null; cache.clear(); location.hash = "#/login"; }
     throw e;
@@ -47,7 +48,7 @@ const shareText = () => `Track every IPO with IPO Saathi: live GMP, subscription
 const waHref = t => `https://wa.me/?text=${encodeURIComponent(t)}`;
 
 /* ---------------- shell ---------------- */
-const NAV = [["/", "Home", "house"], "IPO", ["/customers", "Customers", "users"], ["/leads", "Leads", "bell"], ["/offers", "My offers", "gift"], ["/earnings", "Earnings", "wallet"], ["/profile", "Profile", "user"]];
+const NAV = [["/", "Home", "house"], "IPO", ["/leaflets", "IPO leaflets", "megaphone"], ["/customers", "Customers", "users"], ["/leads", "Leads", "bell"], ["/offers", "My offers", "gift"], ["/earnings", "Earnings", "wallet"], ["/profile", "Profile", "user"]];
 function shell(route, title, sub, body, actions = ""){
   const leads = ok(cache.peek("leads")); const nLeads = leads ? leads.leads.reduce((a, l) => a + l.customers.length, 0) : 0;
   return `<div class="pshell"><nav class="pside" aria-label="Partner portal"><div class="pbrand">${logoMark(34)}<div class="ptxt"><div class="w8" style="font-size:15px">IPO Saathi</div><span class="ptag">PARTNER</span></div></div>
@@ -182,14 +183,6 @@ function earningsScreen(){
     <h2 class="w8" style="font-size:16px;margin:20px 0 10px">Payouts</h2>${tbl("Payouts", ["Period", ">Commission", ">My offer costs", ">TDS", ">Paid", "UTR", "Status"], pays, "No payouts yet.")}`);
 }
 
-function profileScreen(){
-  const m = S.me;
-  const rows = [["Firm", m.firm], ["Contact", m.name], ["Mobile", m.phoneMasked], ["Email", m.email || "—"], ["SEBI / AP registration", m.regNo || "—"], ["City", m.city || "—"], ["PAN", m.panMasked || "—"], ["GSTIN", m.gstin || "—"], ["Payouts to", m.bank || "—"], ["Your code", m.code]];
-  return shell("/profile", "Profile", "", `<section class="card2 sec" style="max-width:640px"><dl>${rows.map(([l, v]) => `<div class="row" style="justify-content:space-between;gap:12px;padding:12px 0;border-bottom:1px solid var(--line)"><dt class="w6" style="color:var(--muted);font-size:13px">${l}</dt><dd class="w7" style="font-size:14px;text-align:right">${esc(v)}</dd></div>`).join("")}</dl>
-    <p class="note" style="margin-top:14px">To change these details, contact the IPO Saathi team. Bank and PAN are stored encrypted.</p>
-    <button class="btnq" style="margin-top:14px;color:var(--down);background:var(--downSoft)" data-act="logout">${ic("logout", 16)} Sign out</button></section>`);
-}
-
 /* ---------------- render ---------------- */
 const route = () => (location.hash.slice(1) || "/").split("?")[0].replace(/\/+$/, "") || "/";
 function screen(r){
@@ -201,7 +194,7 @@ function screen(r){
   if (r === "/leads") return leadsScreen();
   if (r === "/offers") return offersScreen();
   if (r === "/earnings") return earningsScreen();
-  if (r === "/profile") return profileScreen();
+  const mk = MK.screen(r); if (mk) return mk;
   const ip = IPO.screen(r); if (ip) return ip;
   return shell(r, "Not found", "", `<div class="card2"><p class="empty2">This page doesn't exist.</p></div>`);
 }
@@ -214,6 +207,7 @@ function render(soft){
   if (nav){ S.lastRoute = r; S.err = {}; scrollTo(0, 0); }
   const a = document.activeElement, keep = soft && a && a.id ? { id: a.id, s: a.selectionStart, e: a.selectionEnd } : null;
   setHTML(app, screen(r));
+  MK.paint();
   if (keep){ const el = document.getElementById(keep.id); if (el){ el.focus({ preventScroll: true }); try { if (keep.s != null) el.setSelectionRange(keep.s, keep.e); } catch {} } }
   if (nav && !soft){ const h = app.querySelector("h1[tabindex]"); if (h) h.focus({ preventScroll: true }); document.title = `${h ? h.textContent + " · " : ""}IPO Saathi Partner`; }
 }
@@ -288,19 +282,21 @@ const FORMS = {
 document.addEventListener("click", e => {
   if (e.target.closest("#skip")){ e.preventDefault(); const m = document.getElementById("main"); if (m) m.focus(); return; }
   const el = e.target.closest("[data-act]");
-  if (el && (ACT[el.dataset.act] || IPO.ACT[el.dataset.act])){ e.preventDefault(); (ACT[el.dataset.act] || IPO.ACT[el.dataset.act])(el); }
+  const act = el && (ACT[el.dataset.act] || IPO.ACT[el.dataset.act] || MK.ACT[el.dataset.act]);
+  if (act){ e.preventDefault(); act(el); }
 });
 document.addEventListener("submit", e => { const f = e.target.closest("[data-form]"); if (f && FORMS[f.dataset.form]){ e.preventDefault(); FORMS[f.dataset.form](f); } });
 document.addEventListener("input", e => {
   const k = e.target.dataset.input;
   if (k === "q"){ S.q = e.target.value; render(true); }
   if (k === "offer"){ readOffer(); render(true); }
-  if (k && IPO.onInput(e.target)) return;
+  if (k && (MK.onInput(e.target) || IPO.onInput(e.target))) return;
 });
-document.addEventListener("change", e => { const el = e.target.closest("[data-change]"); if (el) IPO.onChange(el); });
+document.addEventListener("change", e => { const el = e.target.closest("[data-change]"); if (el) IPO.onChange(el); if (e.target.dataset.input) MK.onChange(e.target); });
 addEventListener("hashchange", () => render());
 
 const IPO = createIpo({ S, papi, cache, shell, loading, errorBox, tbl, inr, day, pill, errMsg, focusSoon, st, ok, render: soft => render(soft) });
+const MK = createMarketing({ S, papi, cache, shell, loading, errorBox, day, errMsg, st, ok, waHref, render: soft => render(soft) });
 
 /* ---------------- boot ---------------- */
 async function loadMe(){

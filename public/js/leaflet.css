@@ -1,0 +1,35 @@
+/* Partner profile form and IPO leaflets: shared by the partner portal and the back office. */
+.pf-save[hidden]{display:none}
+.pf{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:20px;align-items:start}
+.pf-sec{margin-bottom:16px}.pf-sec h2{font-size:16px;font-weight:800}
+.pf-g{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:2px 16px}.pf-w{grid-column:1/-1}
+.pf-hint{font-size:12.5px;font-weight:600;color:var(--muted);margin-top:5px;line-height:1.5}
+.pf-logos{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:12px}
+.pf-logo{width:96px;height:62px;border-radius:12px;border:1px solid var(--line);background:#fff;display:inline-flex;align-items:center;justify-content:center;flex:none;font-size:12px;font-weight:700;color:var(--muted);overflow:hidden}
+.pf-logo img{max-width:88px;max-height:54px}
+.pf-up{position:relative;cursor:pointer}.pf-up:focus-within{outline:2px solid var(--brand);outline-offset:2px}
+.pf-up input{position:absolute;inset:0;opacity:0;width:100%;cursor:pointer}
+.pf-kv>div{display:flex;justify-content:space-between;gap:16px;padding:9px 0;border-bottom:1px solid #F1EEF5;font-size:13.5px}.pf-kv>div:last-child{border:0}
+.pf-kv dt{color:var(--muted);font-weight:600}.pf-kv dd{font-weight:700;text-align:right;overflow-wrap:anywhere}
+.pf-ck{display:flex;align-items:center;gap:10px;min-height:40px;margin-top:8px;font-size:14px;font-weight:600;cursor:pointer}.pf-ck input{width:18px;height:18px;accent-color:var(--brand)}
+.pf-bar{height:8px;border-radius:9px;background:#E7E3EE;overflow:hidden;margin-top:10px}.pf-bar i{display:block;height:100%;background:var(--up)}
+.pf-side{position:sticky;top:16px}.pf-prev{border:1px solid var(--line);border-radius:12px;height:400px;overflow:hidden;margin-top:12px}
+canvas[data-lf]{width:100%;display:block}
+.pf-save{position:sticky;bottom:12px;z-index:3;display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:12px 14px 12px 18px;border-radius:18px;background:var(--card);border:1px solid var(--line);box-shadow:0 10px 30px rgba(40,20,70,.12);font-size:14px;font-weight:600}
+.pf-save span{margin-right:auto}
+.lf-bar{display:flex;align-items:center;gap:16px;padding:14px 18px;margin-bottom:18px;flex-wrap:wrap}.lf-bar>div{flex:1;min-width:200px}
+.lf-tools{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:16px}.lf-tools .inp2{width:240px;height:40px}
+.lf-gal{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:18px}
+.lf-card{overflow:hidden;display:flex;flex-direction:column}
+.lf-thumb{display:block;height:270px;overflow:hidden;background:#E9E4F1;padding:14px 22px 0}.lf-thumb canvas{border-radius:6px 6px 0 0;box-shadow:0 2px 14px rgba(40,20,70,.18)}
+.lf-in{padding:14px 16px 16px;display:flex;flex-direction:column;gap:4px;flex:1;align-items:flex-start}.lf-in h2{font-size:15px;font-weight:800;line-height:1.35}
+.lf-in .btnp{width:100%;margin-top:auto}.lf-in .sub{margin-bottom:10px}
+.lf-ed{display:grid;grid-template-columns:minmax(0,1fr) 380px;gap:20px;align-items:start}
+.lf-paper{background:#E4DEED;border-radius:20px;padding:22px}.lf-paper canvas{max-width:600px;margin:0 auto;box-shadow:0 6px 26px rgba(40,20,70,.2);background:#fff}
+.lf-side>*{margin-bottom:16px}.lf-side h2{font-size:16px;font-weight:800}
+.lf-two{display:grid;grid-template-columns:1fr 1fr;gap:10px}.lf-full{width:100%}.lf-wa{background:#157A3C}
+.lf-set textarea{width:100%}
+@media(max-width:1100px){.pf,.lf-ed{grid-template-columns:minmax(0,1fr)}.pf-side{position:static}.lf-side.pt{display:contents}.lf-side.pt>*{order:2;margin:0}.lf-side.pt>:first-child{order:0}.lf-side.pt~*,.lf-ed>.lf-paper{order:1}}
+@media(max-width:600px){.pf-g{grid-template-columns:minmax(0,1fr)}.lf-paper{padding:10px}.lf-gal{grid-template-columns:minmax(0,1fr)}}
+.lf-as{max-width:600px;margin:0 auto 14px}.lf-3{grid-template-columns:repeat(3,minmax(0,1fr))}.lf-open{display:inline-flex;align-items:center}.lf-tools [aria-pressed=true].pbtn3{background:var(--brandSoft);color:var(--brandInk)}
+.lf-full{justify-content:center;text-align:center}
