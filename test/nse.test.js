@@ -54,12 +54,17 @@ test('IPO master row maps to our IPO shape', () => {
   assert.equal(m.close, '2026-12-18');
   assert.equal(m.allot, '2026-12-21');
   assert.equal(m.list, '2026-12-23');
-  assert.equal(m.sizeCr, 187.5);
+  assert.equal(m.sizeCr, 267.86); // 150M shares on the exchange = 70% of the issue
+  // real row from NSE, 28 Dec 2026: Transline Technologies ₹252–265, lot 56, ₹429.07 Cr
+  const tl = mapMasterRow({ symbol: 'TRANSLINE', name: 'Transline Technologies Limited', issueType: 'EQUITY', subType: '', lotSize: 56, minBidQuantity: 56, minPrice: 252, maxPrice: 265, biddingStartDate: '28-12-2026', biddingEndDate: '30-12-2026', issueSize: 11334050 });
+  assert.deepEqual([tl.priceLow, tl.priceHigh, tl.lot, tl.sizeCr], [252, 265, 56, 429.07]);
+  const sme = mapMasterRow({ symbol: 'CONCEPTIA', name: 'Conceptia Technologies Limited', issueType: 'EQUITY', subType: 'SME', lotSize: 1600, minBidQuantity: 3200, minPrice: 77, maxPrice: 81, biddingStartDate: '28-12-2026', biddingEndDate: '30-12-2026', issueSize: 1865600 });
+  assert.deepEqual([sme.type, sme.lot, sme.exch], ['SME', 1600, 'NSE SME']);
   assert.equal(m.details.faceValue, 10);
   assert.equal(mapMasterRow({ ...MASTER, issueType: 'DEBT' }), null);
   assert.equal(mapMasterRow({ ...MASTER, subType: 'SSE' }), null);
   assert.equal(mapMasterRow({ ...MASTER, subType: 'SME' }).type, 'SME');
-  assert.equal(mapMasterRow({ ...MASTER, issueSize: 1875000000 }, new Set(), { issueSizeUnit: 'rupees' }).sizeCr, 187.5);
+  assert.equal(mapMasterRow({ ...MASTER, issueSize: 1875000000 }, new Set(), { issueSizeUnit: 'rupees', excludeAnchor: false }).sizeCr, 187.5);
   assert.equal(isEquityIpo({ issueType: 'REITS' }), false);
   assert.equal(mapMasterRow({ ...MASTER, symbol: 'TESTSMEAPI', name: 'TEST SME API' }), null);
   assert.equal(mapMasterRow({ ...MASTER, symbol: 'CONCEPTIA', name: 'Conceptia Ltd' }).nseSymbol, 'CONCEPTIA');
@@ -74,13 +79,15 @@ test('subscription from category-wise demand', () => {
     { category: 'NIB', subCategory: 'IND', quantity: 4500000 },
     { category: 'RETAIL', subCategory: 'IND', quantity: 7000000 },
   ];
-  // 10,000,000 shares; QIB 50% of which 40% on exchange = 2,000,000; NII 1,500,000; retail 3,500,000
-  const s = subsFromCatwise(demand, { offeredShares: 10000000 });
+  // 7,000,000 shares on the exchange (anchor already out): QIB 20/70, NII 15/70, retail 35/70
+  const s = subsFromCatwise(demand, { offeredShares: 7000000 });
   assert.deepEqual(s, { qib: 1.5, nii: 3, retail: 2, total: 2.07 }); // 14.5M bid / 7M on the exchange
   const noAnchor = subsFromCatwise(demand, { offeredShares: 10000000, excludeAnchor: false });
   assert.equal(noAnchor.qib, 0.6);
   const own = subsFromCatwise(demand, { offeredShares: 10000000, reservation: { qib: 50, nii: 15, retail: 35 }, excludeAnchor: false });
   assert.equal(own.retail, 2);
+  const sme = subsFromCatwise(demand, { offeredShares: 10000000, reservation: { qib: 20, nii: 30, retail: 50 }, excludeAnchor: false });
+  assert.equal(sme.nii, 1.5);
   assert.equal(subsFromCatwise(demand, { offeredShares: 0 }), null);
 });
 
